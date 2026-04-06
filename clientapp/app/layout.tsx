@@ -11,6 +11,9 @@ const kanit = Kanit({
 export const metadata: Metadata = {
   title: "fakwainaijai",
   description: "สร้างหรือเข้าร่วมห้องเพื่อแชร์ไฟล์กับทีมของคุณ",
+  icons: {
+    icon: "/logo.png",
+  },
 };
 
 export default function RootLayout({
