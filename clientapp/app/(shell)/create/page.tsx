@@ -2,80 +2,244 @@
 
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
-import Link from 'next/link'
 import { generatePin, generateId, saveRoom, saveCurrentUser } from '@/lib/room'
+import { AUTH_METHODS, hashAnswer, markVerified } from '@/lib/auth'
+import { useLang } from '@/lib/i18n'
+import CodeInput from '@/components/CodeInput'
+import BackButton from '@/components/BackButton'
+import type { AuthMethod, RoomAuth } from '@/lib/types'
+
+const inputClass =
+  'w-full rounded-xl border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-950 px-4 py-3 text-sm text-stone-800 dark:text-stone-100 placeholder:text-stone-300 dark:placeholder:text-stone-600 outline-none focus:border-indigo-400 focus:ring-3 focus:ring-indigo-100 dark:focus:ring-indigo-950 transition'
 
 export default function CreatePage() {
+  const { t } = useLang()
   const router = useRouter()
+  const [step, setStep] = useState<1 | 2>(1)
   const [name, setName] = useState('')
   const [error, setError] = useState('')
 
-  function handleSubmit(e: React.FormEvent) {
+  // room-lock config
+  const [method, setMethod] = useState<AuthMethod | 'none'>('none')
+  const [answer, setAnswer] = useState('')
+  const [question, setQuestion] = useState('')
+
+  const selected = method === 'none' ? null : AUTH_METHODS.find(m => m.value === method) ?? null
+  const selectedText = selected ? t.auth.methods[selected.value] : null
+
+  function handleNext(e: React.FormEvent) {
     e.preventDefault()
-    const trimmed = name.trim()
-    if (!trimmed) { setError('กรุณาใส่ชื่อของคุณก่อนนะ'); return }
+    if (!name.trim()) { setError(t.create.nameError); return }
+    setError('')
+    setStep(2)
+  }
+
+  function pickMethod(value: AuthMethod | 'none') {
+    setMethod(value)
+    setAnswer('')
+    setQuestion('')
+    setError('')
+  }
+
+  function randomCode() {
+    setAnswer(Math.floor(100000 + Math.random() * 900000).toString())
+    setError('')
+  }
+
+  async function handleCreate(e: React.FormEvent) {
+    e.preventDefault()
+
+    let auth: RoomAuth | undefined
+    if (selected) {
+      const trimmedAnswer = answer.trim()
+      if (!trimmedAnswer) { setError(t.auth.answerMissing); return }
+      if (selected.value === 'code6' && !/^\d{6}$/.test(trimmedAnswer)) {
+        setError(t.auth.code6Invalid); return
+      }
+      if (selected.value === 'custom' && !question.trim()) {
+        setError(t.auth.questionMissing); return
+      }
+      auth = {
+        method: selected.value,
+        answer: await hashAnswer(selected.value, trimmedAnswer),
+        ...(selected.value === 'custom' ? { question: question.trim() } : {}),
+      }
+    }
 
     const pin = generatePin()
     const userId = generateId()
 
-    saveCurrentUser({ id: userId, name: trimmed })
+    saveCurrentUser({ id: userId, name: name.trim() })
     saveRoom({
       pin,
       createdAt: Date.now(),
       hostId: userId,
-      members: [{ id: userId, name: trimmed, isHost: true }],
+      members: [{ id: userId, name: name.trim(), isHost: true }],
       files: [],
+      auth,
     })
+    markVerified(pin)
 
     router.push(`/${pin}`)
   }
 
   return (
-    <div className="flex flex-col flex-1 items-center justify-center min-h-screen bg-stone-50 px-4">
-      <div className="w-full max-w-sm">
+    <div className="flex flex-col flex-1 items-center justify-center min-h-screen bg-stone-50 dark:bg-stone-950 px-4 py-10">
+      <div className="w-full max-w-md">
 
         {/* Card */}
-        <div className="bg-white rounded-3xl shadow-sm border border-stone-100 p-8 space-y-6">
-          <div className="space-y-1">
-            <h1 className="text-2xl font-bold text-stone-800">สร้างห้องใหม่ 🏠</h1>
-            <p className="text-sm text-stone-400 font-light">
-              รหัส 6 หลักจะถูกสร้างให้โดยอัตโนมัติ
-            </p>
+        <div className="bg-white dark:bg-stone-900 rounded-3xl shadow-sm border border-stone-100 dark:border-stone-800 p-8 space-y-6">
+
+          <BackButton label={t.common.backHome} />
+
+          {/* Step indicator */}
+          <div className="flex items-center gap-2">
+            <span className={`h-1.5 flex-1 rounded-full transition-colors ${step >= 1 ? 'bg-indigo-500' : 'bg-stone-100 dark:bg-stone-800'}`} />
+            <span className={`h-1.5 flex-1 rounded-full transition-colors ${step >= 2 ? 'bg-indigo-500' : 'bg-stone-100 dark:bg-stone-800'}`} />
           </div>
 
-          <form onSubmit={handleSubmit} className="space-y-5">
-            <div className="space-y-2">
-              <label htmlFor="name" className="block text-sm font-medium text-stone-600">
-                ชื่อของคุณ
-              </label>
-              <input
-                id="name"
-                type="text"
-                autoFocus
-                autoComplete="off"
-                placeholder="เช่น อาร์ม, มิน, เบส..."
-                value={name}
-                onChange={e => { setName(e.target.value); setError('') }}
-                className="w-full rounded-xl border border-stone-200 bg-stone-50 px-4 py-3 text-sm text-stone-800 placeholder:text-stone-300 outline-none focus:border-indigo-400 focus:ring-3 focus:ring-indigo-100 transition"
-              />
-              {error && <p className="text-xs text-rose-500">{error}</p>}
-            </div>
+          {step === 1 ? (
+            <>
+              {/* <div className="space-y-1">
+                <h1 className="text-2xl font-bold text-stone-800 dark:text-stone-100">{t.create.title}</h1>
+                <p className="text-sm text-stone-400 dark:text-stone-500 font-light">
+                  {t.create.subtitle}
+                </p>
+              </div> */}
 
-            <button
-              type="submit"
-              className="w-full h-12 rounded-xl bg-indigo-500 text-sm font-semibold text-white shadow-md shadow-indigo-200 hover:bg-indigo-600 active:scale-95 transition-all"
-            >
-              สร้างห้อง
-            </button>
-          </form>
+              <form onSubmit={handleNext} className="space-y-5">
+                <div className="space-y-2">
+                  <label htmlFor="name" className="block text-sm font-medium text-stone-600 dark:text-stone-300">
+                    {t.create.nameLabel}
+                  </label>
+                  <input
+                    id="name"
+                    type="text"
+                    autoFocus
+                    autoComplete="off"
+                    placeholder={t.create.namePlaceholder}
+                    value={name}
+                    onChange={e => { setName(e.target.value); setError('') }}
+                    className={inputClass}
+                  />
+                  {error && <p className="text-xs text-rose-500">{error}</p>}
+                </div>
+
+                <button
+                  type="submit"
+                  className="w-full h-12 rounded-xl bg-indigo-500 text-sm font-semibold text-white shadow-md shadow-indigo-200 dark:shadow-indigo-950 hover:bg-indigo-600 active:scale-95 transition-all"
+                >
+                  {t.create.next}
+                </button>
+              </form>
+            </>
+          ) : (
+            <>
+              <div className="space-y-1">
+                <h1 className="text-2xl font-bold text-stone-800 dark:text-stone-100">{t.auth.setupTitle}</h1>
+                <p className="text-sm text-stone-400 dark:text-stone-500 font-light">
+                  {t.auth.setupSubtitle}
+                </p>
+              </div>
+
+              <form onSubmit={handleCreate} className="space-y-5">
+                {/* Method picker */}
+                <div className="grid grid-cols-4 gap-2">
+                  <button
+                    type="button"
+                    aria-pressed={method === 'none'}
+                    onClick={() => pickMethod('none')}
+                    className={`flex flex-col items-center justify-center gap-1 rounded-2xl border py-3 text-center transition-all ${method === 'none'
+                      ? 'border-indigo-500 bg-indigo-500 text-white shadow-md shadow-indigo-200 dark:shadow-indigo-950 scale-[1.03]'
+                      : 'border-stone-200 dark:border-stone-700 text-stone-600 dark:text-stone-300 hover:border-indigo-300 dark:hover:border-indigo-700 hover:bg-stone-50 dark:hover:bg-stone-800'}`}
+                  >
+                    <span className="text-lg">🔓</span>
+                    <span className="text-[11px] font-medium leading-tight">{t.auth.noLock}</span>
+                  </button>
+                  {AUTH_METHODS.map(m => (
+                    <button
+                      key={m.value}
+                      type="button"
+                      aria-pressed={method === m.value}
+                      onClick={() => pickMethod(m.value)}
+                      className={`flex flex-col items-center justify-center gap-1 rounded-2xl border py-3 text-center transition-all ${method === m.value
+                        ? 'border-indigo-500 bg-indigo-500 text-white shadow-md shadow-indigo-200 dark:shadow-indigo-950 scale-[1.03]'
+                        : 'border-stone-200 dark:border-stone-700 text-stone-600 dark:text-stone-300 hover:border-indigo-300 dark:hover:border-indigo-700 hover:bg-stone-50 dark:hover:bg-stone-800'}`}
+                    >
+                      <span className="text-lg">{m.icon}</span>
+                      <span className="text-[11px] font-medium leading-tight">{t.auth.methods[m.value].label}</span>
+                    </button>
+                  ))}
+                </div>
+
+                {/* Answer config for the chosen method */}
+                {selected && selectedText && (
+                  <div className="space-y-2 rounded-2xl bg-stone-50 dark:bg-stone-950 border border-stone-100 dark:border-stone-800 p-4">
+                    <p className="text-xs text-stone-400 dark:text-stone-500">{selectedText.hint}</p>
+
+                    {selected.value === 'custom' && (
+                      <input
+                        type="text"
+                        placeholder={t.auth.questionPlaceholder}
+                        value={question}
+                        onChange={e => { setQuestion(e.target.value); setError('') }}
+                        className={inputClass}
+                      />
+                    )}
+
+                    {selected.inputType === 'code' ? (
+                      <div className="flex flex-col items-center gap-3">
+                        <CodeInput
+                          value={answer}
+                          onChange={v => { setAnswer(v); setError('') }}
+                        />
+                        <button
+                          type="button"
+                          onClick={randomCode}
+                          className="shrink-0 rounded-xl px-3 py-1.5 text-xs font-medium text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950 hover:bg-indigo-100 dark:hover:bg-indigo-900 transition-colors"
+                        >
+                          {t.auth.random}
+                        </button>
+                      </div>
+                    ) : (
+                      <input
+                        type={selected.inputType}
+                        placeholder={selectedText.placeholder}
+                        value={answer}
+                        onChange={e => { setAnswer(e.target.value); setError('') }}
+                        className={inputClass}
+                      />
+                    )}
+
+                    {selected.value === 'password' && (
+                      <p className="text-xs text-amber-500 dark:text-amber-400">
+                        ⚠️ {t.auth.passwordRememberHint}
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                {error && <p className="text-xs text-rose-500">{error}</p>}
+
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => { setStep(1); setError('') }}
+                    className="h-12 px-4 rounded-xl text-sm font-medium text-stone-600 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors"
+                  >
+                    {t.create.back}
+                  </button>
+                  <button
+                    type="submit"
+                    className="flex-1 h-12 rounded-xl bg-indigo-500 text-sm font-semibold text-white shadow-md shadow-indigo-200 dark:shadow-indigo-950 hover:bg-indigo-600 active:scale-95 transition-all"
+                  >
+                    {t.create.submit}
+                  </button>
+                </div>
+              </form>
+            </>
+          )}
         </div>
-
-        <Link
-          href="/"
-          className="block text-center mt-4 text-sm text-stone-400 hover:text-stone-600 transition-colors"
-        >
-          ← กลับหน้าหลัก
-        </Link>
       </div>
     </div>
   )

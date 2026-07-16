@@ -4,6 +4,8 @@ export interface Member {
   isHost: boolean
 }
 
+export type FileStorage = 'blob' | 'local'
+
 export interface FileItem {
   id: string
   name: string
@@ -11,6 +13,19 @@ export interface FileItem {
   size: number
   addedAt: number
   addedBy: string
+  /** Where the bytes live: Vercel Blob (cloud) or IndexedDB fallback */
+  storage: FileStorage
+  /** Public URL when stored on Vercel Blob */
+  url?: string
+}
+
+export type AuthMethod = 'code6' | 'phrase' | 'password' | 'birthday' | 'color' | 'custom'
+
+export interface RoomAuth {
+  method: AuthMethod
+  /** Only for method 'custom' — the host's own question */
+  question?: string
+  answer: string
 }
 
 export interface Room {
@@ -19,6 +34,8 @@ export interface Room {
   hostId: string
   members: Member[]
   files: FileItem[]
+  /** Room lock configured by the host; absent = open room */
+  auth?: RoomAuth
 }
 
 export interface CurrentUser {

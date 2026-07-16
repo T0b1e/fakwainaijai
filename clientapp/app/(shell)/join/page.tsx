@@ -2,8 +2,9 @@
 
 import { useState, useRef } from 'react'
 import { useRouter } from 'next/navigation'
-import Link from 'next/link'
 import { generateId, getRoom, saveRoom, saveCurrentUser } from '@/lib/room'
+import { useLang } from '@/lib/i18n'
+import BackButton from '@/components/BackButton'
 
 function PinInput({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   const inputs = useRef<(HTMLInputElement | null)[]>([])
@@ -53,7 +54,7 @@ function PinInput({ value, onChange }: { value: string; onChange: (v: string) =>
           onChange={e => handleChange(i, e.target.value)}
           onKeyDown={e => handleKeyDown(i, e)}
           onPaste={handlePaste}
-          className="w-12 h-14 text-center text-2xl font-bold rounded-xl border-2 border-stone-200 bg-stone-50 text-stone-800 outline-none focus:border-indigo-400 focus:ring-3 focus:ring-indigo-100 transition"
+          className="w-12 h-14 text-center text-2xl font-bold rounded-xl border-2 border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-950 text-stone-800 dark:text-stone-100 outline-none focus:border-indigo-400 focus:ring-3 focus:ring-indigo-100 dark:focus:ring-indigo-950 transition"
         />
       ))}
     </div>
@@ -61,6 +62,7 @@ function PinInput({ value, onChange }: { value: string; onChange: (v: string) =>
 }
 
 export default function JoinPage() {
+  const { t } = useLang()
   const router = useRouter()
   const [name, setName] = useState('')
   const [pin, setPin] = useState('')
@@ -69,11 +71,11 @@ export default function JoinPage() {
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     const trimmedName = name.trim()
-    if (!trimmedName) { setError('กรุณาใส่ชื่อของคุณก่อนนะ'); return }
-    if (pin.replace(/\s/g, '').length !== 6) { setError('กรุณาใส่รหัส 6 หลักให้ครบ'); return }
+    if (!trimmedName) { setError(t.create.nameError); return }
+    if (pin.replace(/\s/g, '').length !== 6) { setError(t.join.pinIncomplete); return }
 
     const room = getRoom(pin.replace(/\s/g, ''))
-    if (!room) { setError('ไม่พบห้องนี้ ลองเช็กรหัสอีกครั้งนะ'); return }
+    if (!room) { setError(t.join.roomNotFound); return }
 
     const userId = generateId()
     saveCurrentUser({ id: userId, name: trimmedName })
@@ -86,38 +88,40 @@ export default function JoinPage() {
   }
 
   return (
-    <div className="flex flex-col flex-1 items-center justify-center min-h-screen bg-stone-50 px-4">
-      <div className="w-full max-w-sm">
+    <div className="flex flex-col flex-1 items-center justify-center min-h-screen bg-stone-50 dark:bg-stone-950 px-4">
+      <div className="w-full max-w-md">
 
         {/* Card */}
-        <div className="bg-white rounded-3xl shadow-sm border border-stone-100 p-8 space-y-6">
+        <div className="bg-white dark:bg-stone-900 rounded-3xl shadow-sm border border-stone-100 dark:border-stone-800 p-8 space-y-6">
+          <BackButton label={t.common.backHome} />
+
           <div className="space-y-1">
-            <h1 className="text-2xl font-bold text-stone-800">เข้าร่วมห้อง 🚪</h1>
-            <p className="text-sm text-stone-400 font-light">
-              ใส่ชื่อและรหัส 6 หลักที่ได้รับมา
+            <h1 className="text-2xl font-bold text-stone-800 dark:text-stone-100">{t.join.title}</h1>
+            <p className="text-sm text-stone-400 dark:text-stone-500 font-light">
+              {t.join.subtitle}
             </p>
           </div>
 
           <form onSubmit={handleSubmit} className="space-y-5">
             <div className="space-y-2">
-              <label htmlFor="name" className="block text-sm font-medium text-stone-600">
-                ชื่อของคุณ
+              <label htmlFor="name" className="block text-sm font-medium text-stone-600 dark:text-stone-300">
+                {t.create.nameLabel}
               </label>
               <input
                 id="name"
                 type="text"
                 autoFocus
                 autoComplete="off"
-                placeholder="เช่น อาร์ม, มิน, เบส..."
+                placeholder={t.create.namePlaceholder}
                 value={name}
                 onChange={e => { setName(e.target.value); setError('') }}
-                className="w-full rounded-xl border border-stone-200 bg-stone-50 px-4 py-3 text-sm text-stone-800 placeholder:text-stone-300 outline-none focus:border-indigo-400 focus:ring-3 focus:ring-indigo-100 transition"
+                className="w-full rounded-xl border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-950 px-4 py-3 text-sm text-stone-800 dark:text-stone-100 placeholder:text-stone-300 dark:placeholder:text-stone-600 outline-none focus:border-indigo-400 focus:ring-3 focus:ring-indigo-100 dark:focus:ring-indigo-950 transition"
               />
             </div>
 
             <div className="space-y-2">
-              <label className="block text-sm font-medium text-stone-600">
-                รหัสห้อง
+              <label className="block text-sm font-medium text-stone-600 dark:text-stone-300">
+                {t.join.pinLabel}
               </label>
               <PinInput value={pin} onChange={v => { setPin(v); setError('') }} />
             </div>
@@ -126,19 +130,12 @@ export default function JoinPage() {
 
             <button
               type="submit"
-              className="w-full h-12 rounded-xl bg-indigo-500 text-sm font-semibold text-white shadow-md shadow-indigo-200 hover:bg-indigo-600 active:scale-95 transition-all"
+              className="w-full h-12 rounded-xl bg-indigo-500 text-sm font-semibold text-white shadow-md shadow-indigo-200 dark:shadow-indigo-950 hover:bg-indigo-600 active:scale-95 transition-all"
             >
-              เข้าร่วมห้อง
+              {t.join.submit}
             </button>
           </form>
         </div>
-
-        <Link
-          href="/"
-          className="block text-center mt-4 text-sm text-stone-400 hover:text-stone-600 transition-colors"
-        >
-          ← กลับหน้าหลัก
-        </Link>
       </div>
     </div>
   )

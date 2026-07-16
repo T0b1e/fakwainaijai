@@ -1,0 +1,5 @@
+# Copy to .dev.vars (wrangler/opennext preview) or .env.local (next dev)
+# Get the token from your Vercel dashboard → Storage → Blob → your store
+BLOB_READ_WRITE_TOKEN=vercel_blob_rw_xxxxxxxxxxxx
+# Demo storage cap in GB (default 25). Uploads beyond this fall back to on-device storage.
+BLOB_QUOTA_GB=25
