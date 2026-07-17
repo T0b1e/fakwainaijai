@@ -10,6 +10,23 @@ export function generateId(): string {
   return Math.random().toString(36).slice(2, 10)
 }
 
+const ROOM_NAME_ADJECTIVES = [
+  'Cozy', 'Swift', 'Golden', 'Silent', 'Sunny', 'Breezy', 'Calm', 'Lucky',
+  'Bright', 'Cheerful', 'Gentle', 'Happy', 'Misty', 'Quiet', 'Rapid', 'Vivid',
+]
+const ROOM_NAME_NOUNS = [
+  'Room', 'Corner', 'Hideout', 'Nook', 'Den', 'Spot', 'Space', 'Lounge',
+  'Hub', 'Loft', 'Cabin', 'Bay', 'Haven', 'Nest', 'Studio', 'Vault',
+]
+
+/** Default room name when the host leaves it blank, e.g. "Cozy Nook 482" */
+export function generateRoomName(): string {
+  const adjective = ROOM_NAME_ADJECTIVES[Math.floor(Math.random() * ROOM_NAME_ADJECTIVES.length)]
+  const noun = ROOM_NAME_NOUNS[Math.floor(Math.random() * ROOM_NAME_NOUNS.length)]
+  const num = Math.floor(100 + Math.random() * 900)
+  return `${adjective} ${noun} ${num}`
+}
+
 // ─── Current device identity (local only — not a real account) ──────────────
 
 export function getCurrentUser(): CurrentUser | null {
@@ -31,6 +48,7 @@ export function saveCurrentUser(user: CurrentUser): void {
 interface RoomApiShape {
   room: {
     pin: string
+    name: string
     hostId: string
     createdAt: string
     expiresAt: string
@@ -49,6 +67,7 @@ async function readError(res: Response): Promise<string> {
 function toRoom(data: RoomApiShape): Room {
   return {
     pin: data.room.pin,
+    name: data.room.name,
     createdAt: new Date(data.room.createdAt).getTime(),
     hostId: data.room.hostId,
     members: data.members,
@@ -71,6 +90,8 @@ export interface CreateRoomInput {
   pin: string
   hostId: string
   hostName: string
+  /** Optional room name — server generates a random one when left blank */
+  roomName?: string
   authMethod?: AuthMethod
   authQuestion?: string
   /** Raw, unhashed — hashing happens server-side */
@@ -86,8 +107,9 @@ export async function createRoom(input: CreateRoomInput): Promise<void> {
   if (!res.ok) throw new Error(await readError(res))
 }
 
-export async function fetchRoom(pin: string): Promise<Room | null> {
-  const res = await fetch(`/api/rooms/${pin}`)
+export async function fetchRoom(pin: string, uid?: string): Promise<Room | null> {
+  const qs = uid ? `?uid=${encodeURIComponent(uid)}` : ''
+  const res = await fetch(`/api/rooms/${pin}${qs}`)
   if (res.status === 404) return null
   if (!res.ok) throw new Error(await readError(res))
   return toRoom(await res.json())

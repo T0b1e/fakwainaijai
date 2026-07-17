@@ -15,11 +15,12 @@ export interface UploadedFile {
   url: string
 }
 
-export async function uploadRoomFile(pin: string, id: string, file: File, addedBy: string): Promise<UploadedFile> {
+export async function uploadRoomFile(pin: string, id: string, file: File, addedBy: string, uid: string): Promise<UploadedFile> {
   const form = new FormData()
   form.set('file', file)
   form.set('id', id)
   form.set('addedBy', addedBy)
+  form.set('uid', uid)
 
   const res = await fetch(`/api/rooms/${pin}/files`, { method: 'POST', body: form })
   if (!res.ok) {
@@ -29,9 +30,9 @@ export async function uploadRoomFile(pin: string, id: string, file: File, addedB
   return res.json()
 }
 
-export async function deleteRoomFile(pin: string, fileId: string): Promise<void> {
+export async function deleteRoomFile(pin: string, fileId: string, uid: string): Promise<void> {
   try {
-    await fetch(`/api/rooms/${pin}/files/${fileId}`, { method: 'DELETE' })
+    await fetch(`/api/rooms/${pin}/files/${fileId}?uid=${encodeURIComponent(uid)}`, { method: 'DELETE' })
   } catch {
     // ignore — expiry/close cleanup should never block the user
   }

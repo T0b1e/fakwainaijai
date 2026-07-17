@@ -444,7 +444,7 @@ export default function RoomPage({
 
   const loadRoom = useCallback(async () => {
     const user = getCurrentUser();
-    const r = await fetchRoom(roomId);
+    const r = await fetchRoom(roomId, user?.id);
 
     if (!r) {
       setNotFound(true);
@@ -478,7 +478,9 @@ export default function RoomPage({
     if (expired.length > 0) {
       await Promise.all(
         expired.map((f) =>
-          f.storage === "blob" ? deleteRoomFile(r.pin, f.id) : removeFile(f.id),
+          f.storage === "blob"
+            ? deleteRoomFile(r.pin, f.id, user.id)
+            : removeFile(f.id),
         ),
       );
       r.files = r.files.filter((f) => now - f.addedAt <= EXPIRY_MS);
@@ -555,6 +557,7 @@ export default function RoomPage({
             base.id,
             f,
             currentUser.name,
+            currentUser.id,
           );
           available -= f.size;
           sizeAdded += f.size;
@@ -613,11 +616,11 @@ export default function RoomPage({
   }
 
   async function handleRemoveFile(fileId: string) {
-    if (!room) return;
+    if (!room || !currentUser) return;
     const file = room.files.find((f) => f.id === fileId);
     if (!file) return;
     if (file.storage === "blob") {
-      await deleteRoomFile(room.pin, fileId);
+      await deleteRoomFile(room.pin, fileId, currentUser.id);
     } else {
       await removeFile(fileId);
     }
@@ -742,13 +745,18 @@ export default function RoomPage({
       {/* ── Header ─────────────────────────────────────────────────────────── */}
       <header className="sticky top-0 z-10 flex items-center gap-3 px-4 md:px-6 h-14 bg-white/90 dark:bg-stone-900/90 backdrop-blur-sm border-b border-stone-100/80 dark:border-stone-800/80 shadow-[0_1px_3px_rgba(0,0,0,0.04)]">
         <div className="flex items-center gap-2 flex-1 min-w-0">
+          {/* Room name */}
+          <span className="hidden sm:inline text-sm font-semibold text-stone-800 dark:text-stone-100 truncate max-w-40 shrink-0">
+            {room.name}
+          </span>
+
           {/* PIN badge */}
           <button
             onClick={copyPin}
-            className="flex items-center gap-1.5 h-7 rounded-full px-3 bg-indigo-50 dark:bg-indigo-950 hover:bg-indigo-100 dark:hover:bg-indigo-900 transition-colors"
+            className="flex items-center gap-1.5 h-9 rounded-full px-3 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors"
             title={t.room.copyPin}
           >
-            <span className="font-mono font-bold text-indigo-600 dark:text-indigo-400 tracking-widest text-xs">
+            <span className="font-mono font-bold text-stone-900 dark:text-white tracking-widest text-base">
               {roomId}
             </span>
             {copied ? (

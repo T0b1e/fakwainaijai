@@ -1,5 +1,6 @@
 import { supabaseAdmin } from '@/lib/supabase/server'
 import { checkAnswer } from '@/lib/auth'
+import { createRoomSessionToken, roomSessionSetCookie } from '@/lib/session'
 import type { RoomAuth } from '@/lib/types'
 
 // TODO: rate-limit attempts per pin (see docs/BUSINESS.md security note) —
@@ -28,5 +29,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ pin
 
   const auth: RoomAuth = { method: room.auth_method as RoomAuth['method'], answer: room.pin_hash }
   const ok = await checkAnswer(auth, body.answer)
-  return Response.json({ ok })
+  if (!ok) {
+    return Response.json({ ok: false })
+  }
+
+  const token = await createRoomSessionToken(pin)
+  return Response.json({ ok: true }, { headers: { 'Set-Cookie': roomSessionSetCookie(pin, token) } })
 }

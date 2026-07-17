@@ -1,5 +1,6 @@
 import { supabaseAdmin } from '@/lib/supabase/server'
 import { hashAnswer } from '@/lib/auth'
+import { generateRoomName } from '@/lib/room'
 import type { AuthMethod } from '@/lib/types'
 
 const ROOM_LIFE_MS = 24 * 60 * 60 * 1000
@@ -8,6 +9,8 @@ interface CreateRoomBody {
   pin: string
   hostId: string
   hostName: string
+  /** Optional — a random name is generated server-side when left blank */
+  roomName?: string
   authMethod?: AuthMethod
   authQuestion?: string
   authAnswer?: string // raw, not yet hashed — hashing happens here, server-side
@@ -24,8 +27,11 @@ export async function POST(request: Request) {
     ? await hashAnswer(body.authMethod, body.authAnswer)
     : null
 
+  const roomName = body.roomName?.trim() || generateRoomName()
+
   const { error: roomError } = await supabaseAdmin.from('rooms').insert({
     pin: body.pin,
+    name: roomName,
     pin_hash: pinHash,
     auth_method: body.authMethod ?? null,
     auth_question: body.authMethod === 'custom' ? body.authQuestion?.trim() ?? null : null,

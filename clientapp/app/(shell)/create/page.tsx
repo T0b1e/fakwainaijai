@@ -8,6 +8,7 @@ import { useLang } from '@/lib/i18n'
 import CodeInput from '@/components/CodeInput'
 import BackButton from '@/components/BackButton'
 import TosAgreement from '@/components/TosAgreement'
+import SlotPinReveal from '@/components/SlotPinReveal'
 import type { AuthMethod } from '@/lib/types'
 
 const inputClass =
@@ -16,9 +17,12 @@ const inputClass =
 export default function CreatePage() {
   const { t } = useLang()
   const router = useRouter()
-  const [step, setStep] = useState<1 | 2>(1)
+  const [step, setStep] = useState<1 | 2 | 3>(1)
   const [name, setName] = useState('')
+  const [roomName, setRoomName] = useState('')
   const [error, setError] = useState('')
+  const [createdPin, setCreatedPin] = useState('')
+  const [pinCopied, setPinCopied] = useState(false)
 
   // room-lock config
   const [method, setMethod] = useState<AuthMethod | 'none'>('none')
@@ -41,6 +45,13 @@ export default function CreatePage() {
     setAnswer('')
     setQuestion('')
     setError('')
+  }
+
+  function copyPin() {
+    navigator.clipboard.writeText(createdPin).then(() => {
+      setPinCopied(true)
+      setTimeout(() => setPinCopied(false), 2000)
+    })
   }
 
   function randomCode() {
@@ -73,6 +84,7 @@ export default function CreatePage() {
         pin,
         hostId: userId,
         hostName: name.trim(),
+        roomName: roomName.trim() || undefined,
         authMethod: selected?.value,
         authQuestion: selected?.value === 'custom' ? question.trim() : undefined,
         authAnswer: selected ? trimmedAnswer : undefined,
@@ -85,7 +97,8 @@ export default function CreatePage() {
     saveCurrentUser({ id: userId, name: name.trim() })
     markVerified(pin)
 
-    router.push(`/${pin}`)
+    setCreatedPin(pin)
+    setStep(3)
   }
 
   return (
@@ -95,15 +108,54 @@ export default function CreatePage() {
         {/* Card */}
         <div className="bg-white dark:bg-stone-900 rounded-3xl shadow-sm border border-stone-100 dark:border-stone-800 p-8 space-y-6">
 
-          <BackButton label={t.common.backHome} />
+          {step !== 3 && <BackButton label={t.common.backHome} />}
 
           {/* Step indicator */}
-          <div className="flex items-center gap-2">
-            <span className={`h-1.5 flex-1 rounded-full transition-colors ${step >= 1 ? 'bg-indigo-500' : 'bg-stone-100 dark:bg-stone-800'}`} />
-            <span className={`h-1.5 flex-1 rounded-full transition-colors ${step >= 2 ? 'bg-indigo-500' : 'bg-stone-100 dark:bg-stone-800'}`} />
-          </div>
+          {step !== 3 && (
+            <div className="flex items-center gap-2">
+              <span className={`h-1.5 flex-1 rounded-full transition-colors ${step >= 1 ? 'bg-indigo-500' : 'bg-stone-100 dark:bg-stone-800'}`} />
+              <span className={`h-1.5 flex-1 rounded-full transition-colors ${step >= 2 ? 'bg-indigo-500' : 'bg-stone-100 dark:bg-stone-800'}`} />
+            </div>
+          )}
 
-          {step === 1 ? (
+          {step === 3 ? (
+            <div className="space-y-6 text-center">
+              <div className="space-y-1">
+                <h1 className="text-2xl font-bold text-stone-800 dark:text-stone-100">{t.create.pinRevealTitle}</h1>
+                <p className="text-sm text-stone-400 dark:text-stone-500 font-light">
+                  {t.create.pinRevealSubtitle}
+                </p>
+              </div>
+
+              <SlotPinReveal pin={createdPin} />
+
+              <button
+                type="button"
+                onClick={copyPin}
+                className="mx-auto flex items-center gap-1.5 h-8 rounded-full px-4 text-xs font-medium text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950 hover:bg-indigo-100 dark:hover:bg-indigo-900 transition-colors"
+              >
+                {pinCopied ? (
+                  <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5} className="text-emerald-500">
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                  </svg>
+                ) : (
+                  <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                    <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1" />
+                  </svg>
+                )}
+                {pinCopied ? t.create.codeCopied : t.create.copyCode}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => router.push(`/${createdPin}`)}
+                className="w-full h-12 rounded-xl bg-indigo-500 text-sm font-semibold text-white shadow-md shadow-indigo-200 dark:shadow-indigo-950 hover:bg-indigo-600 active:scale-95 transition-all"
+              >
+                {t.create.enterRoom}
+              </button>
+            </div>
+          ) : step === 1 ? (
             <>
               {/* <div className="space-y-1">
                 <h1 className="text-2xl font-bold text-stone-800 dark:text-stone-100">{t.create.title}</h1>
@@ -128,6 +180,24 @@ export default function CreatePage() {
                     className={inputClass}
                   />
                   {error && <p className="text-xs text-rose-500">{error}</p>}
+                </div>
+
+                <div className="space-y-2">
+                  <label htmlFor="roomName" className="block text-sm font-medium text-stone-600 dark:text-stone-300">
+                    {t.create.roomNameLabel}
+                    <span className="ml-1 text-xs font-normal text-stone-400 dark:text-stone-500">
+                      {t.create.roomNameOptional}
+                    </span>
+                  </label>
+                  <input
+                    id="roomName"
+                    type="text"
+                    autoComplete="off"
+                    placeholder={t.create.roomNamePlaceholder}
+                    value={roomName}
+                    onChange={e => setRoomName(e.target.value)}
+                    className={inputClass}
+                  />
                 </div>
 
                 <button
@@ -180,7 +250,18 @@ export default function CreatePage() {
                 {/* Answer config for the chosen method */}
                 {selected && selectedText && (
                   <div className="space-y-2 rounded-2xl bg-stone-50 dark:bg-stone-950 border border-stone-100 dark:border-stone-800 p-4">
-                    <p className="text-xs text-stone-400 dark:text-stone-500">{selectedText.hint}</p>
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-xs text-stone-400 dark:text-stone-500">{selectedText.hint}</p>
+                      {(answer || question) && (
+                        <button
+                          type="button"
+                          onClick={() => { setAnswer(''); setQuestion(''); setError('') }}
+                          className="shrink-0 text-xs font-medium text-stone-400 dark:text-stone-500 hover:text-stone-600 dark:hover:text-stone-300 transition-colors"
+                        >
+                          {t.auth.clear}
+                        </button>
+                      )}
+                    </div>
 
                     {selected.value === 'custom' && (
                       <input

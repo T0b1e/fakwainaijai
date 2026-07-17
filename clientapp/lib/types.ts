@@ -31,6 +31,7 @@ export interface RoomAuth {
 
 export interface Room {
   pin: string
+  name: string
   createdAt: number
   hostId: string
   members: Member[]

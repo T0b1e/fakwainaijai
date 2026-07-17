@@ -1,17 +1,50 @@
 import { supabaseAdmin } from '@/lib/supabase/server'
-import { STORAGE_BUCKET } from '@/lib/quota'
+import { STORAGE_BUCKET, FILE_SIGNED_URL_TTL_SECONDS } from '@/lib/quota'
+import { hasRoomAccess } from '@/lib/session'
 
-/** GET /api/rooms/:pin → room + members + files, never the pin_hash */
-export async function GET(_request: Request, { params }: { params: Promise<{ pin: string }> }) {
+/**
+ * GET /api/rooms/:pin → room + members + files, never the pin_hash.
+ * Locked rooms only get members/files/file URLs once the caller proves it
+ * answered the lock (session cookie from /verify) or claims the host id
+ * (?uid=, same client-asserted trust every other room route uses) — see
+ * lib/session.ts. Files live in a private bucket, so URLs are short-lived
+ * signed links generated fresh on each authorized request.
+ */
+export async function GET(request: Request, { params }: { params: Promise<{ pin: string }> }) {
   const { pin } = await params
+  const uid = new URL(request.url).searchParams.get('uid')
 
   const { data: room, error } = await supabaseAdmin
     .from('rooms')
-    .select('pin, auth_method, auth_question, pin_hash, host_id, created_at, expires_at, size_used')
+    .select('pin, name, auth_method, auth_question, pin_hash, host_id, created_at, expires_at, size_used')
     .eq('pin', pin)
     .single()
   if (error || !room) {
     return Response.json({ error: 'room not found' }, { status: 404 })
+  }
+
+  const locked = !!room.pin_hash && !!room.auth_method
+  const authorized = !locked || (await hasRoomAccess(request, pin, room.host_id, uid))
+
+  const roomShape = {
+    pin: room.pin,
+    name: room.name,
+    hostId: room.host_id,
+    createdAt: room.created_at,
+    expiresAt: room.expires_at,
+    sizeUsed: room.size_used,
+    auth: room.auth_method ? {
+      method: room.auth_method,
+      question: room.auth_question ?? undefined,
+      // password hashes never leave the server — other methods store the
+      // plain (normalized) answer so the host can reveal it in Settings.
+      // Either way, withhold it until the caller is actually authorized.
+      answer: authorized && room.auth_method !== 'password' ? room.pin_hash ?? undefined : undefined,
+    } : null,
+  }
+
+  if (!authorized) {
+    return Response.json({ room: roomShape, members: [], files: [] })
   }
 
   const [{ data: members }, { data: files }] = await Promise.all([
@@ -19,27 +52,21 @@ export async function GET(_request: Request, { params }: { params: Promise<{ pin
     supabaseAdmin.from('files').select('id, storage_path, name, type, size, added_by, added_at').eq('room_pin', pin),
   ])
 
-  return Response.json({
-    room: {
-      pin: room.pin,
-      hostId: room.host_id,
-      createdAt: room.created_at,
-      expiresAt: room.expires_at,
-      sizeUsed: room.size_used,
-      auth: room.auth_method ? {
-        method: room.auth_method,
-        question: room.auth_question ?? undefined,
-        // password hashes never leave the server — other methods store the
-        // plain (normalized) answer so the host can reveal it in Settings
-        answer: room.auth_method !== 'password' ? room.pin_hash ?? undefined : undefined,
-      } : null,
-    },
-    members: (members ?? []).map(m => ({ id: m.id, name: m.name, isHost: m.is_host })),
-    files: (files ?? []).map(f => ({
+  const fileRows = await Promise.all((files ?? []).map(async f => {
+    const { data: signed } = await supabaseAdmin.storage
+      .from(STORAGE_BUCKET)
+      .createSignedUrl(f.storage_path, FILE_SIGNED_URL_TTL_SECONDS)
+    return {
       id: f.id,
-      url: supabaseAdmin.storage.from(STORAGE_BUCKET).getPublicUrl(f.storage_path).data.publicUrl,
+      url: signed?.signedUrl ?? '',
       name: f.name, type: f.type, size: f.size, addedBy: f.added_by, addedAt: f.added_at,
-    })),
+    }
+  }))
+
+  return Response.json({
+    room: roomShape,
+    members: (members ?? []).map(m => ({ id: m.id, name: m.name, isHost: m.is_host })),
+    files: fileRows,
   })
 }
 

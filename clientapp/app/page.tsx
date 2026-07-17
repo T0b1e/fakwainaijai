@@ -179,7 +179,7 @@ export default function Home() {
             variants={item}
             initial="hidden"
             animate="show"
-            className="w-full max-w-sm mx-auto space-y-4 text-left lg:max-w-none lg:flex-1"
+            className="w-full max-w-sm mx-auto space-y-4 text-left lg:max-w-xl lg:flex-1"
           >
             <p className="text-xs font-semibold text-indigo-500 dark:text-indigo-400 uppercase tracking-widest text-center lg:text-left lg:text-sm">
               {t.home.solutionTitle}
