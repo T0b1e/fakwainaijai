@@ -112,6 +112,31 @@ export async function joinRoom(pin: string, member: { id: string; name: string }
   if (!res.ok) throw new Error(await readError(res))
 }
 
+export interface RoomInvite {
+  token: string
+  expiresAt: number
+}
+
+/** Mints a short-lived, DB-backed invite token for a room (host-only, checked server-side) */
+export async function createInvite(pin: string, hostId: string, ttlMinutes?: number): Promise<RoomInvite> {
+  const res = await fetch(`/api/rooms/${pin}/invite`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ hostId, ttlMinutes }),
+  })
+  if (!res.ok) throw new Error(await readError(res))
+  const data = (await res.json()) as { token: string; expiresAt: string }
+  return { token: data.token, expiresAt: new Date(data.expiresAt).getTime() }
+}
+
+/** Resolves an invite token to a room pin — null if unknown or expired */
+export async function resolveInvite(token: string): Promise<string | null> {
+  const res = await fetch(`/api/invite/${token}`)
+  if (!res.ok) return null
+  const data = (await res.json()) as { pin: string }
+  return data.pin
+}
+
 export async function removeMember(pin: string, memberId: string): Promise<void> {
   await fetch(`/api/rooms/${pin}/members/${memberId}`, { method: 'DELETE' })
 }

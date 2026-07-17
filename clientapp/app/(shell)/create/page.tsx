@@ -7,6 +7,7 @@ import { AUTH_METHODS, markVerified } from '@/lib/auth'
 import { useLang } from '@/lib/i18n'
 import CodeInput from '@/components/CodeInput'
 import BackButton from '@/components/BackButton'
+import TosAgreement from '@/components/TosAgreement'
 import type { AuthMethod } from '@/lib/types'
 
 const inputClass =
@@ -23,6 +24,7 @@ export default function CreatePage() {
   const [method, setMethod] = useState<AuthMethod | 'none'>('none')
   const [answer, setAnswer] = useState('')
   const [question, setQuestion] = useState('')
+  const [tosAgreed, setTosAgreed] = useState(false)
 
   const selected = method === 'none' ? null : AUTH_METHODS.find(m => m.value === method) ?? null
   const selectedText = selected ? t.auth.methods[selected.value] : null
@@ -48,6 +50,8 @@ export default function CreatePage() {
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault()
+
+    if (!tosAgreed) { setError(t.tos.required); return }
 
     let trimmedAnswer = ''
     if (selected) {
@@ -219,6 +223,8 @@ export default function CreatePage() {
                     )}
                   </div>
                 )}
+
+                <TosAgreement checked={tosAgreed} onChange={v => { setTosAgreed(v); setError('') }} />
 
                 {error && <p className="text-xs text-rose-500">{error}</p>}
 

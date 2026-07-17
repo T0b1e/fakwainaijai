@@ -117,28 +117,6 @@ export default function Home() {
 
         {/* Solution + How it works */}
         <div className="flex flex-col gap-10 lg:flex-row lg:items-start lg:gap-16">
-          {/* Solution */}
-          <motion.div
-            variants={item}
-            initial="hidden"
-            animate="show"
-            className="w-full max-w-sm mx-auto space-y-4 text-left lg:max-w-none lg:flex-1"
-          >
-            <p className="text-xs font-semibold text-indigo-500 dark:text-indigo-400 uppercase tracking-widest text-center lg:text-left lg:text-sm">
-              {t.home.solutionTitle}
-            </p>
-            <motion.div variants={item} initial="hidden" animate="show">
-              <AutoSwiper
-                items={[
-                  { icon: "🔒", text: t.home.feature1 },
-                  { icon: "🖨️", text: t.home.feature2 },
-                  { icon: "🛡️", text: t.home.feature3 },
-                  { icon: "💾", text: t.home.feature4 },
-                ]}
-              />
-            </motion.div>
-          </motion.div>
-
           {/* How it works */}
           <motion.div
             variants={item}
@@ -194,6 +172,28 @@ export default function Home() {
                 </div>
               </div>
             </div>
+          </motion.div>
+
+          {/* Solution */}
+          <motion.div
+            variants={item}
+            initial="hidden"
+            animate="show"
+            className="w-full max-w-sm mx-auto space-y-4 text-left lg:max-w-none lg:flex-1"
+          >
+            <p className="text-xs font-semibold text-indigo-500 dark:text-indigo-400 uppercase tracking-widest text-center lg:text-left lg:text-sm">
+              {t.home.solutionTitle}
+            </p>
+            <motion.div variants={item} initial="hidden" animate="show">
+              <AutoSwiper
+                items={[
+                  { icon: "🔒", text: t.home.feature1 },
+                  { icon: "🖨️", text: t.home.feature2 },
+                  { icon: "🛡️", text: t.home.feature3 },
+                  { icon: "💾", text: t.home.feature4 },
+                ]}
+              />
+            </motion.div>
           </motion.div>
         </div>
       </div>

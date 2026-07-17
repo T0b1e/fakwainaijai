@@ -1,13 +1,14 @@
 'use client'
 
-import { useState, useRef } from 'react'
-import { useRouter } from 'next/navigation'
-import { generateId, fetchRoom, joinRoom, saveCurrentUser } from '@/lib/room'
+import { Suspense, useEffect, useState, useRef } from 'react'
+import { useRouter, useSearchParams } from 'next/navigation'
+import { generateId, fetchRoom, joinRoom, getCurrentUser, saveCurrentUser, resolveInvite } from '@/lib/room'
 import { isVerified } from '@/lib/auth'
 import { useLang } from '@/lib/i18n'
 import BackButton from '@/components/BackButton'
+import TosAgreement from '@/components/TosAgreement'
 
-function PinInput({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+function PinInput({ value, onChange, disabled }: { value: string; onChange: (v: string) => void; disabled?: boolean }) {
   const inputs = useRef<(HTMLInputElement | null)[]>([])
 
   function handleChange(i: number, raw: string) {
@@ -52,22 +53,44 @@ function PinInput({ value, onChange }: { value: string; onChange: (v: string) =>
           inputMode="numeric"
           maxLength={1}
           value={value[i] || ''}
+          disabled={disabled}
           onChange={e => handleChange(i, e.target.value)}
           onKeyDown={e => handleKeyDown(i, e)}
           onPaste={handlePaste}
-          className="w-12 h-14 text-center text-2xl font-bold rounded-xl border-2 border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-950 text-stone-800 dark:text-stone-100 outline-none focus:border-indigo-400 focus:ring-3 focus:ring-indigo-100 dark:focus:ring-indigo-950 transition"
+          className="w-12 h-14 text-center text-2xl font-bold rounded-xl border-2 border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-950 text-stone-800 dark:text-stone-100 outline-none focus:border-indigo-400 focus:ring-3 focus:ring-indigo-100 dark:focus:ring-indigo-950 transition disabled:opacity-60"
         />
       ))}
     </div>
   )
 }
 
-export default function JoinPage() {
+function JoinForm() {
   const { t } = useLang()
   const router = useRouter()
+  const searchParams = useSearchParams()
   const [name, setName] = useState('')
   const [pin, setPin] = useState('')
+  const [pinLocked, setPinLocked] = useState(false)
   const [error, setError] = useState('')
+  const [tosAgreed, setTosAgreed] = useState(false)
+
+  useEffect(() => {
+    const invite = searchParams.get('invite')
+    if (invite) {
+      resolveInvite(invite).then(resolvedPin => {
+        if (resolvedPin) {
+          setPin(resolvedPin)
+          setPinLocked(true)
+        } else {
+          setError(t.join.inviteExpired)
+        }
+      })
+      return
+    }
+    const fromLink = searchParams.get('pin')?.replace(/\D/g, '').slice(0, 6) ?? ''
+    if (fromLink) setPin(fromLink)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
@@ -75,11 +98,14 @@ export default function JoinPage() {
     if (!trimmedName) { setError(t.create.nameError); return }
     const cleanPin = pin.replace(/\s/g, '')
     if (cleanPin.length !== 6) { setError(t.join.pinIncomplete); return }
+    if (!tosAgreed) { setError(t.tos.required); return }
 
     const room = await fetchRoom(cleanPin)
     if (!room) { setError(t.join.roomNotFound); return }
 
-    const userId = generateId()
+    // Reuse the device's existing identity if it has one (e.g. the host
+    // returning to their own room) — only mint a new id for first-time visitors.
+    const userId = getCurrentUser()?.id ?? generateId()
     saveCurrentUser({ id: userId, name: trimmedName })
 
     // Locked rooms: membership is granted once the AuthGate on the room
@@ -127,8 +153,10 @@ export default function JoinPage() {
               <label className="block text-sm font-medium text-stone-600 dark:text-stone-300">
                 {t.join.pinLabel}
               </label>
-              <PinInput value={pin} onChange={v => { setPin(v); setError('') }} />
+              <PinInput value={pin} onChange={v => { setPin(v); setError('') }} disabled={pinLocked} />
             </div>
+
+            <TosAgreement checked={tosAgreed} onChange={v => { setTosAgreed(v); setError('') }} />
 
             {error && <p className="text-xs text-rose-500">{error}</p>}
 
@@ -142,5 +170,13 @@ export default function JoinPage() {
         </div>
       </div>
     </div>
+  )
+}
+
+export default function JoinPage() {
+  return (
+    <Suspense fallback={null}>
+      <JoinForm />
+    </Suspense>
   )
 }

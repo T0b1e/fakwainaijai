@@ -58,7 +58,7 @@ export default function CodeInput({
   }
 
   return (
-    <div className="flex gap-2 justify-center">
+    <div className="grid grid-cols-6 gap-1.5 sm:gap-2 w-full max-w-xs mx-auto">
       {digits.map((digit, i) => (
         <input
           key={i}
@@ -72,7 +72,7 @@ export default function CodeInput({
           onChange={e => handleChange(i, e.target.value)}
           onKeyDown={e => handleKeyDown(i, e)}
           onPaste={e => handlePaste(i, e)}
-          className="w-11 h-12 sm:w-12 sm:h-14 rounded-xl border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-950 text-center text-xl font-mono font-bold text-stone-800 dark:text-stone-100 outline-none focus:border-indigo-400 focus:ring-3 focus:ring-indigo-100 dark:focus:ring-indigo-950 transition"
+          className="w-full aspect-[4/5] min-w-0 max-w-12 rounded-xl border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-950 text-center text-lg sm:text-xl font-mono font-bold text-stone-800 dark:text-stone-100 outline-none focus:border-indigo-400 focus:ring-3 focus:ring-indigo-100 dark:focus:ring-indigo-950 transition"
         />
       ))}
     </div>
