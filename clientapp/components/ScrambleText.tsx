@@ -13,11 +13,10 @@ export function ScrambleText({
   intervalMs?: number
   className?: string
 }) {
-  const [text, setText] = useState(() =>
-    Array.from({ length }, () => CHARS[Math.floor(Math.random() * CHARS.length)]).join('')
-  )
+  const [text, setText] = useState(() => CHARS[0].repeat(length))
 
   useEffect(() => {
+    setText(Array.from({ length }, () => CHARS[Math.floor(Math.random() * CHARS.length)]).join(''))
     const id = setInterval(() => {
       setText(Array.from({ length }, () => CHARS[Math.floor(Math.random() * CHARS.length)]).join(''))
     }, intervalMs)

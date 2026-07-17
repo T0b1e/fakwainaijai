@@ -1,6 +1,5 @@
-import type { Room, CurrentUser } from './types'
+import type { Room, CurrentUser, Member, FileItem, AuthMethod } from './types'
 
-const ROOMS_KEY = 'fwj_rooms'
 const USER_KEY = 'fwj_user'
 
 export function generatePin(): string {
@@ -11,32 +10,7 @@ export function generateId(): string {
   return Math.random().toString(36).slice(2, 10)
 }
 
-function getRooms(): Record<string, Room> {
-  if (typeof window === 'undefined') return {}
-  try {
-    return JSON.parse(localStorage.getItem(ROOMS_KEY) || '{}')
-  } catch {
-    return {}
-  }
-}
-
-export function getRoom(pin: string): Room | null {
-  return getRooms()[pin] ?? null
-}
-
-export function saveRoom(room: Room): void {
-  if (typeof window === 'undefined') return
-  const rooms = getRooms()
-  rooms[room.pin] = room
-  localStorage.setItem(ROOMS_KEY, JSON.stringify(rooms))
-}
-
-export function deleteRoom(pin: string): void {
-  if (typeof window === 'undefined') return
-  const rooms = getRooms()
-  delete rooms[pin]
-  localStorage.setItem(ROOMS_KEY, JSON.stringify(rooms))
-}
+// ─── Current device identity (local only — not a real account) ──────────────
 
 export function getCurrentUser(): CurrentUser | null {
   if (typeof window === 'undefined') return null
@@ -50,4 +24,98 @@ export function getCurrentUser(): CurrentUser | null {
 export function saveCurrentUser(user: CurrentUser): void {
   if (typeof window === 'undefined') return
   localStorage.setItem(USER_KEY, JSON.stringify(user))
+}
+
+// ─── Room API (Supabase-backed via /api/rooms) ───────────────────────────────
+
+interface RoomApiShape {
+  room: {
+    pin: string
+    hostId: string
+    createdAt: string
+    expiresAt: string
+    sizeUsed: number
+    auth: { method: AuthMethod; question?: string; answer?: string } | null
+  }
+  members: Member[]
+  files: Array<{ id: string; url: string; name: string; type: string; size: number; addedBy: string; addedAt: string }>
+}
+
+async function readError(res: Response): Promise<string> {
+  const body = (await res.json().catch(() => null)) as { error?: string } | null
+  return body?.error ?? `request failed (${res.status})`
+}
+
+function toRoom(data: RoomApiShape): Room {
+  return {
+    pin: data.room.pin,
+    createdAt: new Date(data.room.createdAt).getTime(),
+    hostId: data.room.hostId,
+    members: data.members,
+    files: data.files.map((f): FileItem => ({
+      id: f.id,
+      name: f.name,
+      type: f.type,
+      size: f.size,
+      addedAt: new Date(f.addedAt).getTime(),
+      addedBy: f.addedBy,
+      storage: 'blob',
+      url: f.url,
+    })),
+    auth: data.room.auth ?? undefined,
+    sizeUsed: data.room.sizeUsed,
+  }
+}
+
+export interface CreateRoomInput {
+  pin: string
+  hostId: string
+  hostName: string
+  authMethod?: AuthMethod
+  authQuestion?: string
+  /** Raw, unhashed — hashing happens server-side */
+  authAnswer?: string
+}
+
+export async function createRoom(input: CreateRoomInput): Promise<void> {
+  const res = await fetch('/api/rooms', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  })
+  if (!res.ok) throw new Error(await readError(res))
+}
+
+export async function fetchRoom(pin: string): Promise<Room | null> {
+  const res = await fetch(`/api/rooms/${pin}`)
+  if (res.status === 404) return null
+  if (!res.ok) throw new Error(await readError(res))
+  return toRoom(await res.json())
+}
+
+export async function verifyRoomAnswer(pin: string, answer: string): Promise<boolean> {
+  const res = await fetch(`/api/rooms/${pin}/verify`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ answer }),
+  })
+  if (!res.ok) return false
+  return ((await res.json()) as { ok?: boolean }).ok === true
+}
+
+export async function joinRoom(pin: string, member: { id: string; name: string }): Promise<void> {
+  const res = await fetch(`/api/rooms/${pin}/members`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(member),
+  })
+  if (!res.ok) throw new Error(await readError(res))
+}
+
+export async function removeMember(pin: string, memberId: string): Promise<void> {
+  await fetch(`/api/rooms/${pin}/members/${memberId}`, { method: 'DELETE' })
+}
+
+export async function closeRoom(pin: string): Promise<void> {
+  await fetch(`/api/rooms/${pin}`, { method: 'DELETE' })
 }

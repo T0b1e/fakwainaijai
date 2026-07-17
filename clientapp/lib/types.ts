@@ -25,7 +25,8 @@ export interface RoomAuth {
   method: AuthMethod
   /** Only for method 'custom' — the host's own question */
   question?: string
-  answer: string
+  /** Absent for 'password' on the client — the hash never leaves the server */
+  answer?: string
 }
 
 export interface Room {
@@ -36,6 +37,8 @@ export interface Room {
   files: FileItem[]
   /** Room lock configured by the host; absent = open room */
   auth?: RoomAuth
+  /** Bytes used against the room's storage quota (lib/quota.ts) */
+  sizeUsed: number
 }
 
 export interface CurrentUser {

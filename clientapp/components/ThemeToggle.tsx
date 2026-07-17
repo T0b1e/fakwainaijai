@@ -19,7 +19,7 @@ export default function ThemeToggle() {
       onClick={toggle}
       aria-label={t.theme.toggleAria}
       title={t.theme.toggleTitle}
-      className="fixed bottom-5 right-5 z-40 flex h-11 w-11 items-center justify-center rounded-full bg-white border border-stone-200 text-stone-500 shadow-md hover:text-indigo-500 active:scale-95 transition-all dark:bg-stone-900 dark:border-stone-700 dark:text-stone-400 dark:hover:text-indigo-400"
+      className="flex h-7 w-7 items-center justify-center rounded-full text-stone-500 hover:text-indigo-500 active:scale-95 transition-all dark:text-stone-400 dark:hover:text-indigo-400"
     >
       {/* Sun — shown in dark mode (tap to switch to light) */}
       <svg

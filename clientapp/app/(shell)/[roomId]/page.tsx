@@ -6,10 +6,10 @@ import Link from 'next/link'
 import Modal from '@/components/Modal'
 import CodeInput from '@/components/CodeInput'
 import BackButton from '@/components/BackButton'
-import { getRoom, saveRoom, deleteRoom, getCurrentUser, generateId } from '@/lib/room'
+import { fetchRoom, joinRoom, removeMember, closeRoom, getCurrentUser, generateId, verifyRoomAnswer } from '@/lib/room'
 import { storeFile, loadFile, removeFile, removeFiles } from '@/lib/storage'
-import { AUTH_METHODS, checkAnswer, isVerified, markVerified } from '@/lib/auth'
-import { getBlobUsage, uploadToBlob, deleteBlobUrls, formatBytes, type BlobUsage } from '@/lib/blob'
+import { AUTH_METHODS, isVerified, markVerified } from '@/lib/auth'
+import { uploadRoomFile, deleteRoomFile, formatBytes, fitsSizeLimit, FREE_ROOM_QUOTA_BYTES } from '@/lib/files'
 import type { Room, Member, FileItem, CurrentUser } from '@/lib/types'
 import { useLang, type Messages } from '@/lib/i18n'
 
@@ -155,6 +155,7 @@ function AuthGate({ room, onUnlocked }: { room: Room; onUnlocked: () => void }) 
   const { t } = useLang()
   const [input, setInput] = useState('')
   const [error, setError] = useState('')
+  const [checking, setChecking] = useState(false)
 
   const auth = room.auth!
   const def = AUTH_METHODS.find(m => m.value === auth.method) ?? AUTH_METHODS[0]
@@ -163,7 +164,10 @@ function AuthGate({ room, onUnlocked }: { room: Room; onUnlocked: () => void }) 
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
-    if (!(await checkAnswer(auth, input))) {
+    setChecking(true)
+    const ok = await verifyRoomAnswer(room.pin, input)
+    setChecking(false)
+    if (!ok) {
       setError(t.auth.wrongAnswer)
       return
     }
@@ -211,7 +215,8 @@ function AuthGate({ room, onUnlocked }: { room: Room; onUnlocked: () => void }) 
 
             <button
               type="submit"
-              className="w-full h-12 rounded-xl bg-indigo-500 text-sm font-semibold text-white shadow-md shadow-indigo-200 dark:shadow-indigo-950 hover:bg-indigo-600 active:scale-95 transition-all"
+              disabled={checking}
+              className="w-full h-12 rounded-xl bg-indigo-500 text-sm font-semibold text-white shadow-md shadow-indigo-200 dark:shadow-indigo-950 hover:bg-indigo-600 active:scale-95 disabled:opacity-60 transition-all"
             >
               {t.auth.gateSubmit}
             </button>
@@ -288,18 +293,13 @@ export default function RoomPage({ params }: { params: Promise<{ roomId: string 
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [notFound, setNotFound] = useState(false)
   const [uploading, setUploading] = useState(false)
-  const [usage, setUsage] = useState<BlobUsage | null>(null)
   const [notice, setNotice] = useState('')
 
   const fileInputRef = useRef<HTMLInputElement>(null)
 
-  const refreshUsage = useCallback(async () => {
-    setUsage(await getBlobUsage())
-  }, [])
-
-  useEffect(() => {
+  const loadRoom = useCallback(async () => {
     const user = getCurrentUser()
-    const r = getRoom(roomId)
+    const r = await fetchRoom(roomId)
 
     if (!r) { setNotFound(true); return }
     if (!user) { router.replace('/join'); return }
@@ -312,53 +312,53 @@ export default function RoomPage({ params }: { params: Promise<{ roomId: string 
       return
     }
 
-    let activeRoom = r
     const inRoom = r.members.some(m => m.id === user.id)
     if (!inRoom) {
-      activeRoom = { ...r, members: [...r.members, { id: user.id, name: user.name, isHost: false }] }
-      saveRoom(activeRoom)
+      await joinRoom(r.pin, { id: user.id, name: user.name })
+      r.members = [...r.members, { id: user.id, name: user.name, isHost: false }]
     }
 
-    // Purge expired files (cloud blobs included)
+    // Purge expired files (cloud objects included)
     const now = Date.now()
-    const expired = activeRoom.files.filter(f => now - f.addedAt > EXPIRY_MS)
+    const expired = r.files.filter(f => now - f.addedAt > EXPIRY_MS)
     if (expired.length > 0) {
-      removeFiles(expired.filter(f => f.storage !== 'blob').map(f => f.id))
-      deleteBlobUrls(expired.map(f => f.url).filter((u): u is string => !!u))
-      activeRoom = { ...activeRoom, files: activeRoom.files.filter(f => now - f.addedAt <= EXPIRY_MS) }
-      saveRoom(activeRoom)
+      await Promise.all(expired.map(f =>
+        f.storage === 'blob' ? deleteRoomFile(r.pin, f.id) : removeFile(f.id)
+      ))
+      r.files = r.files.filter(f => now - f.addedAt <= EXPIRY_MS)
     }
 
-    setRoom(activeRoom)
+    setRoom(r)
     setCurrentUser(user)
     setLocked(false)
-    refreshUsage()
-  }, [roomId, router, locked, refreshUsage])
+  }, [roomId, router])
+
+  useEffect(() => {
+    loadRoom()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [roomId])
 
   function refresh() {
-    const r = getRoom(roomId)
-    if (r) setRoom(r)
-    refreshUsage()
+    loadRoom()
   }
 
   const isHost = room?.hostId === currentUser?.id
 
-  function confirmLeave() {
+  async function confirmLeave() {
     if (!room || !currentUser) return
     if (isHost) {
-      removeFiles(room.files.filter(f => f.storage !== 'blob').map(f => f.id))
-      deleteBlobUrls(room.files.map(f => f.url).filter((u): u is string => !!u))
-      deleteRoom(room.pin)
+      await removeFiles(room.files.filter(f => f.storage !== 'blob').map(f => f.id))
+      await closeRoom(room.pin) // deletes cloud objects + DB rows server-side
     } else {
-      saveRoom({ ...room, members: room.members.filter(m => m.id !== currentUser.id) })
+      await removeMember(room.pin, currentUser.id)
     }
     router.push('/')
   }
 
-  function confirmKick() {
+  async function confirmKick() {
     if (!room || !kickTarget) return
+    await removeMember(room.pin, kickTarget.id)
     const updated = { ...room, members: room.members.filter(m => m.id !== kickTarget.id) }
-    saveRoom(updated)
     setRoom(updated)
     setKickTarget(null)
   }
@@ -371,12 +371,9 @@ export default function RoomPage({ params }: { params: Promise<{ roomId: string 
     setUploading(true)
     setNotice('')
     const newFiles: FileItem[] = []
-    let fellBack: '' | 'off' | 'full' | 'failed' = ''
-
-    // Pre-check: fetch cloud usage once, then track remaining space per file
-    // so the batch can never push the store past the quota
-    const cloud = await getBlobUsage()
-    let available = cloud?.enabled ? cloud.available : 0
+    let sizeAdded = 0
+    let fellBack: '' | 'full' | 'failed' = ''
+    let available = FREE_ROOM_QUOTA_BYTES - room.sizeUsed
 
     for (const f of picked) {
       const base = {
@@ -388,15 +385,14 @@ export default function RoomPage({ params }: { params: Promise<{ roomId: string 
         addedBy: currentUser.name,
       }
 
-      if (!cloud?.enabled) {
-        fellBack = fellBack || 'off'
-      } else if (f.size > available) {
+      if (!fitsSizeLimit(f.size) || f.size > available) {
         fellBack = 'full'
       } else {
         try {
-          const { url } = await uploadToBlob(f)
+          const uploaded = await uploadRoomFile(room.pin, base.id, f, currentUser.name)
           available -= f.size
-          newFiles.push({ ...base, storage: 'blob', url })
+          sizeAdded += f.size
+          newFiles.push({ ...base, storage: 'blob', url: uploaded.url })
           continue
         } catch {
           fellBack = 'failed'
@@ -412,15 +408,11 @@ export default function RoomPage({ params }: { params: Promise<{ roomId: string 
       }
     }
 
-    if (fellBack === 'off') setNotice(t.storage.cloudOff)
     if (fellBack === 'full') setNotice(t.storage.cloudFullFallback)
     if (fellBack === 'failed') setNotice(t.storage.uploadFailedFallback)
 
-    const updated = { ...room, files: [...room.files, ...newFiles] }
-    saveRoom(updated)
-    setRoom(updated)
+    setRoom({ ...room, files: [...room.files, ...newFiles], sizeUsed: room.sizeUsed + sizeAdded })
     setUploading(false)
-    refreshUsage()
     e.target.value = ''
   }
 
@@ -450,15 +442,17 @@ export default function RoomPage({ params }: { params: Promise<{ roomId: string 
   async function handleRemoveFile(fileId: string) {
     if (!room) return
     const file = room.files.find(f => f.id === fileId)
-    if (file?.storage === 'blob' && file.url) {
-      await deleteBlobUrls([file.url])
+    if (!file) return
+    if (file.storage === 'blob') {
+      await deleteRoomFile(room.pin, fileId)
     } else {
       await removeFile(fileId)
     }
-    const updated = { ...room, files: room.files.filter(f => f.id !== fileId) }
-    saveRoom(updated)
-    setRoom(updated)
-    refreshUsage()
+    setRoom({
+      ...room,
+      files: room.files.filter(f => f.id !== fileId),
+      sizeUsed: file.storage === 'blob' ? Math.max(0, room.sizeUsed - file.size) : room.sizeUsed,
+    })
   }
 
   function copyPin() {
@@ -466,6 +460,15 @@ export default function RoomPage({ params }: { params: Promise<{ roomId: string 
       setCopied(true)
       setTimeout(() => setCopied(false), 2000)
     })
+  }
+
+  async function handleUnlocked() {
+    const user = getCurrentUser()
+    if (room && user) {
+      await joinRoom(room.pin, { id: user.id, name: user.name })
+    }
+    setLocked(false)
+    loadRoom()
   }
 
   if (notFound) {
@@ -482,12 +485,10 @@ export default function RoomPage({ params }: { params: Promise<{ roomId: string 
   }
 
   if (locked && room.auth) {
-    return <AuthGate room={room} onUnlocked={() => setLocked(false)} />
+    return <AuthGate room={room} onUnlocked={handleUnlocked} />
   }
 
-  const usedPct = usage && usage.enabled && usage.limit > 0
-    ? Math.min(100, (usage.used / usage.limit) * 100)
-    : 0
+  const usedPct = Math.min(100, (room.sizeUsed / FREE_ROOM_QUOTA_BYTES) * 100)
 
   return (
     <div className="flex flex-col min-h-screen bg-stone-50 dark:bg-stone-950">
@@ -513,12 +514,6 @@ export default function RoomPage({ params }: { params: Promise<{ roomId: string 
               </svg>
             )}
           </button>
-
-          {/* {room.auth && (
-            <span className="flex items-center gap-1 h-7 text-xs font-medium bg-stone-100 dark:bg-stone-800 text-stone-500 dark:text-stone-400 px-2.5 rounded-full hidden sm:inline-flex">
-              🔒 {t.auth.lockedBadge}
-            </span>
-          )} */}
 
           {/* TODO: mockup only — files expire in 24 hours, wire up a real room-level countdown */}
           <span className="flex items-center gap-1 h-7 text-xs font-medium bg-stone-100 dark:bg-stone-800 text-stone-500 dark:text-stone-400 px-2.5 rounded-full hidden sm:inline-flex">
@@ -647,7 +642,6 @@ export default function RoomPage({ params }: { params: Promise<{ roomId: string 
                 {t.room.filesTitle}
                 <span className="ml-1.5 text-xs font-normal text-stone-400 dark:text-stone-500">{t.room.filesCount(room.files.length)}</span>
               </h2>
-              {/* <p className="text-xs text-stone-300 dark:text-stone-600 mt-0.5">{t.room.expiryNote}</p> */}
             </div>
             <button
               onClick={() => fileInputRef.current?.click()}
@@ -674,24 +668,22 @@ export default function RoomPage({ params }: { params: Promise<{ roomId: string 
           </div>
 
           {/* Cloud usage bar */}
-          {usage?.enabled && (
-            <div className="rounded-2xl bg-white dark:bg-stone-900 border border-stone-100 dark:border-stone-800 shadow-sm px-4 py-3 space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-medium text-stone-500 dark:text-stone-400">
-                  ☁️ {t.storage.usage(formatBytes(usage.used), formatBytes(usage.limit))}
-                </span>
-                <span className={`text-xs font-semibold ${usedPct > 90 ? 'text-rose-500' : usedPct > 70 ? 'text-amber-500' : 'text-emerald-500'}`}>
-                  {usedPct.toFixed(1)}%
-                </span>
-              </div>
-              <div className="h-1.5 rounded-full bg-stone-100 dark:bg-stone-800 overflow-hidden">
-                <div
-                  className={`h-full rounded-full transition-all ${usedPct > 90 ? 'bg-rose-500' : usedPct > 70 ? 'bg-amber-400' : 'bg-emerald-400'}`}
-                  style={{ width: `${Math.max(usedPct, usage.used > 0 ? 1 : 0)}%` }}
-                />
-              </div>
+          <div className="rounded-2xl bg-white dark:bg-stone-900 border border-stone-100 dark:border-stone-800 shadow-sm px-4 py-3 space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium text-stone-500 dark:text-stone-400">
+                ☁️ {t.storage.usage(formatBytes(room.sizeUsed), formatBytes(FREE_ROOM_QUOTA_BYTES))}
+              </span>
+              <span className={`text-xs font-semibold ${usedPct > 90 ? 'text-rose-500' : usedPct > 70 ? 'text-amber-500' : 'text-emerald-500'}`}>
+                {usedPct.toFixed(1)}%
+              </span>
             </div>
-          )}
+            <div className="h-1.5 rounded-full bg-stone-100 dark:bg-stone-800 overflow-hidden">
+              <div
+                className={`h-full rounded-full transition-all ${usedPct > 90 ? 'bg-rose-500' : usedPct > 70 ? 'bg-amber-400' : 'bg-emerald-400'}`}
+                style={{ width: `${Math.max(usedPct, room.sizeUsed > 0 ? 1 : 0)}%` }}
+              />
+            </div>
+          </div>
 
           {/* Fallback / quota notice */}
           {notice && (
@@ -712,7 +704,6 @@ export default function RoomPage({ params }: { params: Promise<{ roomId: string 
               </div>
               <div className="text-center">
                 <p className="text-sm font-medium text-stone-500 dark:text-stone-400">{t.room.emptyTap}</p>
-                {/* <p className="text-xs text-stone-300 dark:text-stone-600 mt-0.5">{t.room.emptyNote}</p> */}
               </div>
             </div>
           ) : (

@@ -2,7 +2,8 @@
 
 import { useState, useRef } from 'react'
 import { useRouter } from 'next/navigation'
-import { generateId, getRoom, saveRoom, saveCurrentUser } from '@/lib/room'
+import { generateId, fetchRoom, joinRoom, saveCurrentUser } from '@/lib/room'
+import { isVerified } from '@/lib/auth'
 import { useLang } from '@/lib/i18n'
 import BackButton from '@/components/BackButton'
 
@@ -68,21 +69,24 @@ export default function JoinPage() {
   const [pin, setPin] = useState('')
   const [error, setError] = useState('')
 
-  function handleSubmit(e: React.FormEvent) {
+  async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     const trimmedName = name.trim()
     if (!trimmedName) { setError(t.create.nameError); return }
-    if (pin.replace(/\s/g, '').length !== 6) { setError(t.join.pinIncomplete); return }
+    const cleanPin = pin.replace(/\s/g, '')
+    if (cleanPin.length !== 6) { setError(t.join.pinIncomplete); return }
 
-    const room = getRoom(pin.replace(/\s/g, ''))
+    const room = await fetchRoom(cleanPin)
     if (!room) { setError(t.join.roomNotFound); return }
 
     const userId = generateId()
     saveCurrentUser({ id: userId, name: trimmedName })
-    saveRoom({
-      ...room,
-      members: [...room.members, { id: userId, name: trimmedName, isHost: false }],
-    })
+
+    // Locked rooms: membership is granted once the AuthGate on the room
+    // page verifies the answer, not here.
+    if (!room.auth || isVerified(room.pin)) {
+      await joinRoom(room.pin, { id: userId, name: trimmedName })
+    }
 
     router.push(`/${room.pin}`)
   }

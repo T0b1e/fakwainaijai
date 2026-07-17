@@ -2,8 +2,10 @@ import type { AuthMethod, RoomAuth } from './types'
 
 /**
  * Room-lock logic. The host picks one method when creating a room;
- * everyone else must answer it before entering. Demo-grade only —
- * answers live in localStorage, not a real credential store.
+ * everyone else must answer it before entering. hashAnswer/checkAnswer
+ * run server-side (see app/api/rooms routes) — the client only calls
+ * normalizeAnswer for input formatting and verifyRoomAnswer (lib/room.ts)
+ * to check a guess against the server.
  * All user-facing labels live in lib/i18n.tsx under `auth.methods`.
  */
 

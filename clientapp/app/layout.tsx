@@ -3,7 +3,6 @@ import { Kanit } from "next/font/google";
 import { Analytics } from "@vercel/analytics/next";
 import Footer from "../components/Footer";
 import Navbar from "../components/Navbar";
-import ThemeToggle from "../components/ThemeToggle";
 import { LanguageProvider } from "../lib/i18n";
 import "./globals.css";
 
@@ -14,7 +13,7 @@ const kanit = Kanit({
 });
 
 export const metadata: Metadata = {
-  title: "fakwainaijai",
+  title: "ฝากไว้ในใจ",
   description: "สร้างหรือเข้าร่วมห้องเพื่อแชร์ไฟล์กับทีมของคุณ",
   icons: {
     icon: "/logo.png",
@@ -41,7 +40,6 @@ export default function RootLayout({
           <Navbar />
           {children}
           <Footer />
-          <ThemeToggle />
         </LanguageProvider>
         <Analytics />
       </body>

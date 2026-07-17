@@ -2,12 +2,12 @@
 
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { generatePin, generateId, saveRoom, saveCurrentUser } from '@/lib/room'
-import { AUTH_METHODS, hashAnswer, markVerified } from '@/lib/auth'
+import { generatePin, generateId, createRoom, saveCurrentUser } from '@/lib/room'
+import { AUTH_METHODS, markVerified } from '@/lib/auth'
 import { useLang } from '@/lib/i18n'
 import CodeInput from '@/components/CodeInput'
 import BackButton from '@/components/BackButton'
-import type { AuthMethod, RoomAuth } from '@/lib/types'
+import type { AuthMethod } from '@/lib/types'
 
 const inputClass =
   'w-full rounded-xl border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-950 px-4 py-3 text-sm text-stone-800 dark:text-stone-100 placeholder:text-stone-300 dark:placeholder:text-stone-600 outline-none focus:border-indigo-400 focus:ring-3 focus:ring-indigo-100 dark:focus:ring-indigo-950 transition'
@@ -49,9 +49,9 @@ export default function CreatePage() {
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault()
 
-    let auth: RoomAuth | undefined
+    let trimmedAnswer = ''
     if (selected) {
-      const trimmedAnswer = answer.trim()
+      trimmedAnswer = answer.trim()
       if (!trimmedAnswer) { setError(t.auth.answerMissing); return }
       if (selected.value === 'code6' && !/^\d{6}$/.test(trimmedAnswer)) {
         setError(t.auth.code6Invalid); return
@@ -59,25 +59,26 @@ export default function CreatePage() {
       if (selected.value === 'custom' && !question.trim()) {
         setError(t.auth.questionMissing); return
       }
-      auth = {
-        method: selected.value,
-        answer: await hashAnswer(selected.value, trimmedAnswer),
-        ...(selected.value === 'custom' ? { question: question.trim() } : {}),
-      }
     }
 
     const pin = generatePin()
     const userId = generateId()
 
+    try {
+      await createRoom({
+        pin,
+        hostId: userId,
+        hostName: name.trim(),
+        authMethod: selected?.value,
+        authQuestion: selected?.value === 'custom' ? question.trim() : undefined,
+        authAnswer: selected ? trimmedAnswer : undefined,
+      })
+    } catch {
+      setError(t.create.createError)
+      return
+    }
+
     saveCurrentUser({ id: userId, name: name.trim() })
-    saveRoom({
-      pin,
-      createdAt: Date.now(),
-      hostId: userId,
-      members: [{ id: userId, name: name.trim(), isHost: true }],
-      files: [],
-      auth,
-    })
     markVerified(pin)
 
     router.push(`/${pin}`)
