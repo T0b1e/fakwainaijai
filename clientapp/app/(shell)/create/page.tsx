@@ -2,7 +2,7 @@
 
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { generatePin, generateId, createRoom, saveCurrentUser } from '@/lib/room'
+import { generatePin, generateId, createRoom, closeRoom, saveCurrentUser } from '@/lib/room'
 import { AUTH_METHODS, markVerified } from '@/lib/auth'
 import { useLang } from '@/lib/i18n'
 import CodeInput from '@/components/CodeInput'
@@ -23,6 +23,8 @@ export default function CreatePage() {
   const [error, setError] = useState('')
   const [createdPin, setCreatedPin] = useState('')
   const [pinCopied, setPinCopied] = useState(false)
+  const [hostId, setHostId] = useState('')
+  const [isRegenerating, setIsRegenerating] = useState(false)
 
   // room-lock config
   const [method, setMethod] = useState<AuthMethod | 'none'>('none')
@@ -97,8 +99,35 @@ export default function CreatePage() {
     saveCurrentUser({ id: userId, name: name.trim() })
     markVerified(pin)
 
+    setHostId(userId)
     setCreatedPin(pin)
     setStep(3)
+  }
+
+  async function regeneratePin() {
+    if (isRegenerating) return
+    setIsRegenerating(true)
+    setError('')
+
+    const newPin = generatePin()
+    try {
+      await closeRoom(createdPin)
+      await createRoom({
+        pin: newPin,
+        hostId,
+        hostName: name.trim(),
+        roomName: roomName.trim() || undefined,
+        authMethod: selected?.value,
+        authQuestion: selected?.value === 'custom' ? question.trim() : undefined,
+        authAnswer: selected ? answer.trim() : undefined,
+      })
+      markVerified(newPin)
+      setCreatedPin(newPin)
+    } catch {
+      setError(t.create.createError)
+    } finally {
+      setIsRegenerating(false)
+    }
   }
 
   return (
@@ -129,23 +158,39 @@ export default function CreatePage() {
 
               <SlotPinReveal pin={createdPin} />
 
-              <button
-                type="button"
-                onClick={copyPin}
-                className="mx-auto flex items-center gap-1.5 h-8 rounded-full px-4 text-xs font-medium text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950 hover:bg-indigo-100 dark:hover:bg-indigo-900 transition-colors"
-              >
-                {pinCopied ? (
-                  <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5} className="text-emerald-500">
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+              <div className="flex items-center justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={copyPin}
+                  className="flex items-center gap-1.5 h-8 rounded-full px-4 text-xs font-medium text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950 hover:bg-indigo-100 dark:hover:bg-indigo-900 transition-colors"
+                >
+                  {pinCopied ? (
+                    <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5} className="text-emerald-500">
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                    </svg>
+                  ) : (
+                    <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                      <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1" />
+                    </svg>
+                  )}
+                  {pinCopied ? t.create.codeCopied : t.create.copyCode}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={regeneratePin}
+                  disabled={isRegenerating}
+                  className="flex items-center gap-1.5 h-8 rounded-full px-4 text-xs font-medium text-stone-500 dark:text-stone-400 bg-stone-100 dark:bg-stone-800 hover:bg-stone-200 dark:hover:bg-stone-700 transition-colors disabled:opacity-50"
+                >
+                  <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} className={isRegenerating ? 'animate-spin' : ''}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M4 4v5h5M20 20v-5h-5M4 9a8 8 0 0114.9-3.5M20 15a8 8 0 01-14.9 3.5" />
                   </svg>
-                ) : (
-                  <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                    <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1" />
-                  </svg>
-                )}
-                {pinCopied ? t.create.codeCopied : t.create.copyCode}
-              </button>
+                  {isRegenerating ? t.create.regenerating : t.create.regenerateCode}
+                </button>
+              </div>
+
+              {error && <p className="text-xs text-rose-500">{error}</p>}
 
               <button
                 type="button"

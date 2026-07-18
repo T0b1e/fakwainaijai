@@ -16,6 +16,7 @@ import {
   generateId,
   verifyRoomAnswer,
   createInvite,
+  updateRoomAuth,
 } from "@/lib/room";
 import { storeFile, loadFile, removeFile, removeFiles } from "@/lib/storage";
 import { AUTH_METHODS, isVerified, markVerified } from "@/lib/auth";
@@ -26,7 +27,7 @@ import {
   fitsSizeLimit,
   FREE_ROOM_QUOTA_BYTES,
 } from "@/lib/files";
-import type { Room, Member, FileItem, CurrentUser } from "@/lib/types";
+import type { Room, Member, FileItem, CurrentUser, AuthMethod } from "@/lib/types";
 import { useLang, type Messages } from "@/lib/i18n";
 
 const EXPIRY_MS = 24 * 60 * 60 * 1000;
@@ -436,6 +437,12 @@ export default function RoomPage({
   const [kickTarget, setKickTarget] = useState<Member | null>(null);
   const [leaveOpen, setLeaveOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [lockEditing, setLockEditing] = useState(false);
+  const [lockMethod, setLockMethod] = useState<AuthMethod | "none">("none");
+  const [lockAnswer, setLockAnswer] = useState("");
+  const [lockQuestion, setLockQuestion] = useState("");
+  const [lockSaving, setLockSaving] = useState(false);
+  const [lockError, setLockError] = useState("");
   const [notFound, setNotFound] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [notice, setNotice] = useState("");
@@ -501,6 +508,55 @@ export default function RoomPage({
   }
 
   const isHost = room?.hostId === currentUser?.id;
+
+  function openLockEdit() {
+    setLockMethod(room?.auth?.method ?? "none");
+    setLockQuestion(room?.auth?.question ?? "");
+    setLockAnswer(room?.auth?.method !== "password" ? room?.auth?.answer ?? "" : "");
+    setLockError("");
+    setLockEditing(true);
+  }
+
+  function pickLockMethod(value: AuthMethod | "none") {
+    setLockMethod(value);
+    setLockAnswer("");
+    setLockQuestion("");
+    setLockError("");
+  }
+
+  async function saveLockSettings() {
+    if (!room || !currentUser) return;
+
+    let trimmedAnswer = "";
+    const selectedMethod = lockMethod === "none" ? null : lockMethod;
+    if (selectedMethod) {
+      trimmedAnswer = lockAnswer.trim();
+      if (!trimmedAnswer) { setLockError(t.auth.answerMissing); return; }
+      if (selectedMethod === "code6" && !/^\d{6}$/.test(trimmedAnswer)) {
+        setLockError(t.auth.code6Invalid); return;
+      }
+      if (selectedMethod === "custom" && !lockQuestion.trim()) {
+        setLockError(t.auth.questionMissing); return;
+      }
+    }
+
+    setLockSaving(true);
+    setLockError("");
+    try {
+      await updateRoomAuth(room.pin, {
+        hostId: currentUser.id,
+        authMethod: selectedMethod,
+        authQuestion: selectedMethod === "custom" ? lockQuestion.trim() : undefined,
+        authAnswer: selectedMethod ? trimmedAnswer : undefined,
+      });
+      setLockEditing(false);
+      refresh();
+    } catch {
+      setLockError(t.auth.settingsUpdateError);
+    } finally {
+      setLockSaving(false);
+    }
+  }
 
   async function confirmLeave() {
     if (!room || !currentUser) return;
@@ -1266,68 +1322,169 @@ export default function RoomPage({
       {isHost && (
         <Modal
           open={settingsOpen}
-          onClose={() => setSettingsOpen(false)}
+          onClose={() => { setSettingsOpen(false); setLockEditing(false); }}
           title={t.auth.settingsTitle}
         >
-          {room.auth ? (
-            <div className="space-y-4 mb-6">
-              <div className="space-y-1">
-                <p className="text-xs uppercase text-stone-800 dark:text-stone-300">
-                  {t.auth.settingsLockMethod}
-                </p>
-                <p className="flex items-center gap-2 text-sm text-stone-800 dark:text-stone-200">
-                  <span>
-                    {
-                      (
-                        AUTH_METHODS.find(
-                          (m) => m.value === room.auth!.method,
-                        ) ?? AUTH_METHODS[0]
-                      ).icon
-                    }
-                  </span>
-                  {t.auth.methods[room.auth.method].label}
-                </p>
+          {lockEditing ? (
+            <div className="space-y-5 mb-6">
+              <div className="grid grid-cols-4 gap-2">
+                <button
+                  type="button"
+                  aria-pressed={lockMethod === "none"}
+                  onClick={() => pickLockMethod("none")}
+                  className={`flex flex-col items-center justify-center gap-1 rounded-2xl border py-3 text-center transition-all ${lockMethod === "none"
+                    ? "border-indigo-500 bg-indigo-500 text-white shadow-md shadow-indigo-200 dark:shadow-indigo-950 scale-[1.03]"
+                    : "border-stone-200 dark:border-stone-700 text-stone-600 dark:text-stone-300 hover:border-indigo-300 dark:hover:border-indigo-700 hover:bg-stone-50 dark:hover:bg-stone-800"}`}
+                >
+                  <span className="text-lg">🔓</span>
+                  <span className="text-[11px] font-medium leading-tight">{t.auth.noLock}</span>
+                </button>
+                {AUTH_METHODS.map((m) => (
+                  <button
+                    key={m.value}
+                    type="button"
+                    aria-pressed={lockMethod === m.value}
+                    onClick={() => pickLockMethod(m.value)}
+                    className={`flex flex-col items-center justify-center gap-1 rounded-2xl border py-3 text-center transition-all ${lockMethod === m.value
+                      ? "border-indigo-500 bg-indigo-500 text-white shadow-md shadow-indigo-200 dark:shadow-indigo-950 scale-[1.03]"
+                      : "border-stone-200 dark:border-stone-700 text-stone-600 dark:text-stone-300 hover:border-indigo-300 dark:hover:border-indigo-700 hover:bg-stone-50 dark:hover:bg-stone-800"}`}
+                  >
+                    <span className="text-lg">{m.icon}</span>
+                    <span className="text-[11px] font-medium leading-tight">{t.auth.methods[m.value].label}</span>
+                  </button>
+                ))}
               </div>
 
-              {room.auth.method === "custom" && room.auth.question && (
-                <div className="space-y-1">
-                  <p className="text-xs uppercase text-stone-800 dark:text-stone-300">
-                    {t.auth.settingsQuestion}
-                  </p>
-                  <p className="text-sm text-stone-800 dark:text-stone-200">
-                    {room.auth.question}
-                  </p>
-                </div>
-              )}
+              {lockMethod !== "none" && (() => {
+                const selected = AUTH_METHODS.find((m) => m.value === lockMethod)!;
+                const selectedText = t.auth.methods[selected.value];
+                return (
+                  <div className="space-y-2 rounded-2xl bg-stone-50 dark:bg-stone-950 border border-stone-100 dark:border-stone-800 p-4">
+                    <p className="text-xs text-stone-400 dark:text-stone-500">{selectedText.hint}</p>
 
-              {room.auth.method === "password" ? (
-                <p className="text-xs text-amber-500 dark:text-amber-400">
-                  ⚠️ {t.auth.settingsPasswordHidden}
-                </p>
-              ) : (
-                <div className="space-y-1">
-                  <p className="text-xs uppercase text-stone-800 dark:text-stone-300">
-                    {t.auth.settingsAnswer}
-                  </p>
-                  <p className="text-sm font-mono text-stone-800 dark:text-stone-200 break-words">
-                    {room.auth.answer}
-                  </p>
-                </div>
-              )}
+                    {selected.value === "custom" && (
+                      <input
+                        type="text"
+                        placeholder={t.auth.questionPlaceholder}
+                        value={lockQuestion}
+                        onChange={(e) => { setLockQuestion(e.target.value); setLockError(""); }}
+                        className="w-full rounded-xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 px-4 py-3 text-sm text-stone-800 dark:text-stone-100 placeholder:text-stone-300 dark:placeholder:text-stone-600 outline-none focus:border-indigo-400 focus:ring-3 focus:ring-indigo-100 dark:focus:ring-indigo-950 transition"
+                      />
+                    )}
+
+                    {selected.inputType === "code" ? (
+                      <div className="flex flex-col items-center gap-3">
+                        <CodeInput
+                          value={lockAnswer}
+                          onChange={(v) => { setLockAnswer(v); setLockError(""); }}
+                        />
+                      </div>
+                    ) : (
+                      <input
+                        type={selected.inputType}
+                        placeholder={selectedText.placeholder}
+                        value={lockAnswer}
+                        onChange={(e) => { setLockAnswer(e.target.value); setLockError(""); }}
+                        className="w-full rounded-xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 px-4 py-3 text-sm text-stone-800 dark:text-stone-100 placeholder:text-stone-300 dark:placeholder:text-stone-600 outline-none focus:border-indigo-400 focus:ring-3 focus:ring-indigo-100 dark:focus:ring-indigo-950 transition"
+                      />
+                    )}
+
+                    {selected.value === "password" && (
+                      <p className="text-xs text-amber-500 dark:text-amber-400">
+                        ⚠️ {t.auth.passwordRememberHint}
+                      </p>
+                    )}
+                  </div>
+                );
+              })()}
+
+              {lockError && <p className="text-xs text-rose-500">{lockError}</p>}
+
+              <div className="flex justify-end gap-2">
+                <button
+                  onClick={() => setLockEditing(false)}
+                  className="px-4 py-2 rounded-xl text-sm font-medium text-stone-800 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors"
+                >
+                  {t.auth.settingsCancel}
+                </button>
+                <button
+                  onClick={saveLockSettings}
+                  disabled={lockSaving}
+                  className="px-4 py-2 rounded-xl text-sm font-semibold text-white bg-indigo-500 hover:bg-indigo-600 disabled:opacity-50 transition-colors"
+                >
+                  {lockSaving ? t.auth.settingsSaving : t.auth.settingsSave}
+                </button>
+              </div>
             </div>
           ) : (
-            <p className="text-sm text-stone-800 dark:text-stone-300 mb-6">
-              {t.auth.settingsNoLock}
-            </p>
+            <>
+              {room.auth ? (
+                <div className="space-y-4 mb-6">
+                  <div className="space-y-1">
+                    <p className="text-xs uppercase text-stone-800 dark:text-stone-300">
+                      {t.auth.settingsLockMethod}
+                    </p>
+                    <p className="flex items-center gap-2 text-sm text-stone-800 dark:text-stone-200">
+                      <span>
+                        {
+                          (
+                            AUTH_METHODS.find(
+                              (m) => m.value === room.auth!.method,
+                            ) ?? AUTH_METHODS[0]
+                          ).icon
+                        }
+                      </span>
+                      {t.auth.methods[room.auth.method].label}
+                    </p>
+                  </div>
+
+                  {room.auth.method === "custom" && room.auth.question && (
+                    <div className="space-y-1">
+                      <p className="text-xs uppercase text-stone-800 dark:text-stone-300">
+                        {t.auth.settingsQuestion}
+                      </p>
+                      <p className="text-sm text-stone-800 dark:text-stone-200">
+                        {room.auth.question}
+                      </p>
+                    </div>
+                  )}
+
+                  {room.auth.method === "password" ? (
+                    <p className="text-xs text-amber-500 dark:text-amber-400">
+                      ⚠️ {t.auth.settingsPasswordHidden}
+                    </p>
+                  ) : (
+                    <div className="space-y-1">
+                      <p className="text-xs uppercase text-stone-800 dark:text-stone-300">
+                        {t.auth.settingsAnswer}
+                      </p>
+                      <p className="text-sm font-mono text-stone-800 dark:text-stone-200 break-words">
+                        {room.auth.answer}
+                      </p>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <p className="text-sm text-stone-800 dark:text-stone-300 mb-6">
+                  {t.auth.settingsNoLock}
+                </p>
+              )}
+              <div className="flex justify-end gap-2">
+                <button
+                  onClick={() => setSettingsOpen(false)}
+                  className="px-4 py-2 rounded-xl text-sm font-medium text-stone-800 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors"
+                >
+                  {t.common.close}
+                </button>
+                <button
+                  onClick={openLockEdit}
+                  className="px-4 py-2 rounded-xl text-sm font-semibold text-white bg-indigo-500 hover:bg-indigo-600 transition-colors"
+                >
+                  {t.auth.settingsEdit}
+                </button>
+              </div>
+            </>
           )}
-          <div className="flex justify-end">
-            <button
-              onClick={() => setSettingsOpen(false)}
-              className="px-4 py-2 rounded-xl text-sm font-medium text-stone-800 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors"
-            >
-              {t.common.close}
-            </button>
-          </div>
         </Modal>
       )}
 

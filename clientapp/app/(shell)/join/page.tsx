@@ -73,24 +73,57 @@ function JoinForm() {
   const [pinLocked, setPinLocked] = useState(false)
   const [error, setError] = useState('')
   const [tosAgreed, setTosAgreed] = useState(false)
+  const [linkInput, setLinkInput] = useState('')
+  const [linkBusy, setLinkBusy] = useState(false)
+
+  async function applyInviteParams(params: URLSearchParams) {
+    const invite = params.get('invite')
+    if (invite) {
+      setLinkBusy(true)
+      const resolvedPin = await resolveInvite(invite)
+      setLinkBusy(false)
+      if (resolvedPin) {
+        setPin(resolvedPin)
+        setPinLocked(true)
+        setError('')
+        return true
+      }
+      setError(t.join.inviteExpired)
+      return false
+    }
+    const fromLink = params.get('pin')?.replace(/\D/g, '').slice(0, 6) ?? ''
+    if (fromLink) {
+      setPin(fromLink)
+      setError('')
+      return true
+    }
+    return false
+  }
 
   useEffect(() => {
-    const invite = searchParams.get('invite')
-    if (invite) {
-      resolveInvite(invite).then(resolvedPin => {
-        if (resolvedPin) {
-          setPin(resolvedPin)
-          setPinLocked(true)
-        } else {
-          setError(t.join.inviteExpired)
-        }
-      })
-      return
-    }
-    const fromLink = searchParams.get('pin')?.replace(/\D/g, '').slice(0, 6) ?? ''
-    if (fromLink) setPin(fromLink)
+    applyInviteParams(searchParams)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  async function handleLinkSubmit(raw: string) {
+    const text = raw.trim()
+    if (!text) return
+    let params: URLSearchParams
+    try {
+      params = new URL(text).searchParams
+    } catch {
+      const digits = text.replace(/\D/g, '').slice(0, 6)
+      if (digits.length === 6) {
+        setPin(digits)
+        setError('')
+      } else {
+        setError(t.join.inviteExpired)
+      }
+      return
+    }
+    const applied = await applyInviteParams(params)
+    if (!applied) setError(t.join.inviteExpired)
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
@@ -133,6 +166,37 @@ function JoinForm() {
           </div>
 
           <form onSubmit={handleSubmit} className="space-y-5">
+            <div className="space-y-2">
+              <label htmlFor="inviteLink" className="block text-sm font-medium text-stone-600 dark:text-stone-300">
+                {t.join.pasteLinkLabel}
+              </label>
+              <div className="flex gap-2">
+                <input
+                  id="inviteLink"
+                  type="text"
+                  autoComplete="off"
+                  placeholder={t.join.pasteLinkPlaceholder}
+                  value={linkInput}
+                  disabled={pinLocked}
+                  onChange={e => setLinkInput(e.target.value)}
+                  onPaste={e => {
+                    const text = e.clipboardData.getData('text')
+                    setLinkInput(text)
+                    handleLinkSubmit(text)
+                  }}
+                  className="flex-1 rounded-xl border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-950 px-4 py-3 text-sm text-stone-800 dark:text-stone-100 placeholder:text-stone-300 dark:placeholder:text-stone-600 outline-none focus:border-indigo-400 focus:ring-3 focus:ring-indigo-100 dark:focus:ring-indigo-950 transition disabled:opacity-60"
+                />
+                <button
+                  type="button"
+                  disabled={pinLocked || linkBusy || !linkInput.trim()}
+                  onClick={() => handleLinkSubmit(linkInput)}
+                  className="rounded-xl px-4 text-sm font-semibold text-indigo-600 dark:text-indigo-300 border border-stone-200 dark:border-stone-700 hover:bg-stone-50 dark:hover:bg-stone-800 active:scale-95 transition-all disabled:opacity-60"
+                >
+                  {t.join.pasteLinkApply}
+                </button>
+              </div>
+            </div>
+
             <div className="space-y-2">
               <label htmlFor="name" className="block text-sm font-medium text-stone-600 dark:text-stone-300">
                 {t.create.nameLabel}

@@ -71,6 +71,8 @@ const th = {
     enterRoom: 'เข้าห้อง →',
     copyCode: 'คัดลอกรหัส',
     codeCopied: 'คัดลอกแล้ว!',
+    regenerateCode: 'สุ่มรหัสใหม่',
+    regenerating: 'กำลังสุ่ม...',
   },
   auth: {
     setupTitle: 'ตั้งค่าการเข้าห้อง 🔐',
@@ -90,6 +92,12 @@ const th = {
     settingsQuestion: 'คำถาม',
     settingsAnswer: 'คำตอบที่ตั้งไว้',
     settingsPasswordHidden: 'รหัสผ่านถูกเข้ารหัสไว้ตั้งแต่สร้างห้อง ไม่สามารถดูย้อนหลังได้ — ถ้าลืม ต้องปิดห้องแล้วสร้างใหม่',
+    settingsEdit: 'แก้ไข',
+    settingsSave: 'บันทึก',
+    settingsSaving: 'กำลังบันทึก...',
+    settingsCancel: 'ยกเลิก',
+    settingsUpdateError: 'บันทึกการตั้งค่าไม่สำเร็จ กรุณาลองใหม่',
+    settingsUpdated: 'อัปเดตการตั้งค่าห้องแล้ว',
     methods: {
       code6: { label: 'รหัส 6 หลัก', hint: 'ตั้งตัวเลข 6 หลักสำหรับเข้าห้อง', placeholder: 'เช่น 482915', prompt: 'ใส่รหัส 6 หลักของห้องนี้' },
       phrase: { label: 'วลีลับ', hint: 'ตั้งวลีหรือประโยคลับที่รู้กันเฉพาะกลุ่ม', placeholder: 'เช่น หมาชอบกินไก่ทอด', prompt: 'ใส่วลีลับของห้องนี้' },
@@ -122,6 +130,9 @@ const th = {
     roomNotFound: 'ไม่พบห้องนี้ ลองเช็กรหัสอีกครั้งนะ',
     submit: 'เข้าร่วมห้อง',
     inviteExpired: 'ลิงก์เชิญนี้หมดอายุหรือไม่ถูกต้อง ลองขอลิงก์ใหม่จากโฮสต์',
+    pasteLinkLabel: 'หรือวางลิงก์เชิญ',
+    pasteLinkPlaceholder: 'วางลิงก์เชิญที่นี่',
+    pasteLinkApply: 'ใช้ลิงก์',
   },
   room: {
     expired: 'หมดอายุแล้ว',
@@ -277,6 +288,8 @@ const en: Messages = {
     enterRoom: 'Enter room →',
     copyCode: 'Copy code',
     codeCopied: 'Copied!',
+    regenerateCode: 'Regenerate code',
+    regenerating: 'Regenerating...',
   },
   auth: {
     setupTitle: 'Room access 🔐',
@@ -296,6 +309,12 @@ const en: Messages = {
     settingsQuestion: 'Question',
     settingsAnswer: 'Saved answer',
     settingsPasswordHidden: 'The password was hashed at creation and can never be viewed again — if it\'s forgotten, close the room and create a new one.',
+    settingsEdit: 'Edit',
+    settingsSave: 'Save',
+    settingsSaving: 'Saving...',
+    settingsCancel: 'Cancel',
+    settingsUpdateError: 'Failed to save room settings — please try again',
+    settingsUpdated: 'Room settings updated',
     methods: {
       code6: { label: '6-digit code', hint: 'Set a 6-digit number to enter the room', placeholder: 'e.g. 482915', prompt: 'Enter this room\'s 6-digit code' },
       phrase: { label: 'Secret phrase', hint: 'Set a phrase only your group knows', placeholder: 'e.g. the dog loves fried chicken', prompt: 'Enter this room\'s secret phrase' },
@@ -328,6 +347,9 @@ const en: Messages = {
     roomNotFound: 'Room not found — double-check the code',
     inviteExpired: 'This invite link expired or is invalid — ask the host for a new one',
     submit: 'Join room',
+    pasteLinkLabel: 'Or paste an invite link',
+    pasteLinkPlaceholder: 'Paste invite link here',
+    pasteLinkApply: 'Use link',
   },
   room: {
     expired: 'Expired',

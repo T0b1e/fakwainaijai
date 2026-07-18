@@ -1,6 +1,8 @@
 import { supabaseAdmin } from '@/lib/supabase/server'
 import { STORAGE_BUCKET, FILE_SIGNED_URL_TTL_SECONDS } from '@/lib/quota'
 import { hasRoomAccess } from '@/lib/session'
+import { hashAnswer } from '@/lib/auth'
+import type { AuthMethod } from '@/lib/types'
 
 /**
  * GET /api/rooms/:pin → room + members + files, never the pin_hash.
@@ -68,6 +70,56 @@ export async function GET(request: Request, { params }: { params: Promise<{ pin:
     members: (members ?? []).map(m => ({ id: m.id, name: m.name, isHost: m.is_host })),
     files: fileRows,
   })
+}
+
+interface UpdateRoomAuthBody {
+  hostId: string
+  authMethod?: AuthMethod | null
+  authQuestion?: string
+  authAnswer?: string // raw, not yet hashed — hashing happens here, server-side
+}
+
+/** PATCH /api/rooms/:pin → host-only, set/change/clear the room lock after creation */
+export async function PATCH(request: Request, { params }: { params: Promise<{ pin: string }> }) {
+  const { pin } = await params
+  const body = (await request.json().catch(() => null)) as UpdateRoomAuthBody | null
+  if (!body?.hostId) {
+    return Response.json({ error: 'invalid request' }, { status: 400 })
+  }
+
+  const { data: room, error: roomError } = await supabaseAdmin
+    .from('rooms')
+    .select('host_id')
+    .eq('pin', pin)
+    .single()
+  if (roomError || !room) {
+    return Response.json({ error: 'room not found' }, { status: 404 })
+  }
+  if (room.host_id !== body.hostId) {
+    return Response.json({ error: 'only the host can change the room lock' }, { status: 403 })
+  }
+
+  if (body.authMethod && !body.authAnswer?.trim()) {
+    return Response.json({ error: 'invalid request' }, { status: 400 })
+  }
+
+  const pinHash = body.authMethod && body.authAnswer
+    ? await hashAnswer(body.authMethod, body.authAnswer)
+    : null
+
+  const { error: updateError } = await supabaseAdmin
+    .from('rooms')
+    .update({
+      pin_hash: pinHash,
+      auth_method: body.authMethod ?? null,
+      auth_question: body.authMethod === 'custom' ? body.authQuestion?.trim() ?? null : null,
+    })
+    .eq('pin', pin)
+  if (updateError) {
+    return Response.json({ error: updateError.message }, { status: 500 })
+  }
+
+  return Response.json({ ok: true })
 }
 
 /** DELETE /api/rooms/:pin → removes storage objects, then the room row (members/files cascade) */

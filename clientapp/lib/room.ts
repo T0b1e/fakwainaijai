@@ -107,6 +107,25 @@ export async function createRoom(input: CreateRoomInput): Promise<void> {
   if (!res.ok) throw new Error(await readError(res))
 }
 
+export interface UpdateRoomAuthInput {
+  hostId: string
+  /** null clears the room lock */
+  authMethod?: AuthMethod | null
+  authQuestion?: string
+  /** Raw, unhashed — hashing happens server-side */
+  authAnswer?: string
+}
+
+/** Host-only: set, change, or clear a room's lock after creation */
+export async function updateRoomAuth(pin: string, input: UpdateRoomAuthInput): Promise<void> {
+  const res = await fetch(`/api/rooms/${pin}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  })
+  if (!res.ok) throw new Error(await readError(res))
+}
+
 export async function fetchRoom(pin: string, uid?: string): Promise<Room | null> {
   const qs = uid ? `?uid=${encodeURIComponent(uid)}` : ''
   const res = await fetch(`/api/rooms/${pin}${qs}`)
