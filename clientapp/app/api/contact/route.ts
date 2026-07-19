@@ -1,7 +1,15 @@
+import { checkRateLimit } from '@/lib/ratelimit'
+
 const CONTACT_EMAIL = 'narongkorn.tob@gmail.com'
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 export async function POST(request: Request) {
+  // Per-ip cap (docs/SECURITY-VAPT.md 4.2) — this endpoint is an open relay
+  // to Resend otherwise: unlimited spam to the owner + API-quota exhaustion.
+  if (!(await checkRateLimit('CONTACT_LIMITER', request))) {
+    return Response.json({ error: 'ส่งข้อความบ่อยเกินไป กรุณาลองใหม่ภายหลัง' }, { status: 429 })
+  }
+
   const body = (await request.json().catch(() => null)) as {
     name?: unknown
     email?: unknown

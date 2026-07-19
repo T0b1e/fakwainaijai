@@ -7,6 +7,7 @@ import { isVerified } from '@/lib/auth'
 import { useLang } from '@/lib/i18n'
 import BackButton from '@/components/BackButton'
 import TosAgreement from '@/components/TosAgreement'
+import TurnstileWidget from '@/components/TurnstileWidget'
 
 function PinInput({ value, onChange, disabled }: { value: string; onChange: (v: string) => void; disabled?: boolean }) {
   const inputs = useRef<(HTMLInputElement | null)[]>([])
@@ -75,6 +76,7 @@ function JoinForm() {
   const [tosAgreed, setTosAgreed] = useState(false)
   const [linkInput, setLinkInput] = useState('')
   const [linkBusy, setLinkBusy] = useState(false)
+  const [turnstileToken, setTurnstileToken] = useState('')
 
   async function applyInviteParams(params: URLSearchParams) {
     const invite = params.get('invite')
@@ -132,6 +134,7 @@ function JoinForm() {
     const cleanPin = pin.replace(/\s/g, '')
     if (cleanPin.length !== 6) { setError(t.join.pinIncomplete); return }
     if (!tosAgreed) { setError(t.tos.required); return }
+    if (!turnstileToken) { setError(t.create.captchaRequired); return }
 
     const room = await fetchRoom(cleanPin)
     if (!room) { setError(t.join.roomNotFound); return }
@@ -144,7 +147,7 @@ function JoinForm() {
     // Locked rooms: membership is granted once the AuthGate on the room
     // page verifies the answer, not here.
     if (!room.auth || isVerified(room.pin)) {
-      await joinRoom(room.pin, { id: userId, name: trimmedName })
+      await joinRoom(room.pin, { id: userId, name: trimmedName, turnstileToken })
     }
 
     router.push(`/${room.pin}`)
@@ -221,6 +224,10 @@ function JoinForm() {
             </div>
 
             <TosAgreement checked={tosAgreed} onChange={v => { setTosAgreed(v); setError('') }} />
+
+            <div className="flex justify-center">
+              <TurnstileWidget onVerify={setTurnstileToken} onExpire={() => setTurnstileToken('')} />
+            </div>
 
             {error && <p className="text-xs text-rose-500">{error}</p>}
 

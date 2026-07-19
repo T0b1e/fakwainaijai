@@ -15,19 +15,44 @@ export interface UploadedFile {
   url: string
 }
 
-export async function uploadRoomFile(pin: string, id: string, file: File, addedBy: string, uid: string): Promise<UploadedFile> {
+export async function uploadRoomFile(
+  pin: string,
+  id: string,
+  file: File,
+  addedBy: string,
+  uid: string,
+  onProgress?: (fraction: number) => void,
+): Promise<UploadedFile> {
   const form = new FormData()
   form.set('file', file)
   form.set('id', id)
   form.set('addedBy', addedBy)
   form.set('uid', uid)
 
-  const res = await fetch(`/api/rooms/${pin}/files`, { method: 'POST', body: form })
-  if (!res.ok) {
-    const body = (await res.json().catch(() => null)) as { error?: string } | null
-    throw new Error(body?.error ?? 'upload failed')
-  }
-  return res.json()
+  // XHR (not fetch) so we can report real upload progress for the loading bar.
+  return new Promise<UploadedFile>((resolve, reject) => {
+    const xhr = new XMLHttpRequest()
+    xhr.open('POST', `/api/rooms/${pin}/files`)
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable) onProgress?.(e.loaded / e.total)
+    }
+    xhr.onload = () => {
+      let body: unknown = null
+      try {
+        body = JSON.parse(xhr.responseText)
+      } catch {
+        // non-JSON response, handled by the status check below
+      }
+      if (xhr.status >= 200 && xhr.status < 300) {
+        resolve(body as UploadedFile)
+      } else {
+        const message = (body as { error?: string } | null)?.error ?? 'upload failed'
+        reject(new Error(message))
+      }
+    }
+    xhr.onerror = () => reject(new Error('upload failed'))
+    xhr.send(form)
+  })
 }
 
 export async function deleteRoomFile(pin: string, fileId: string, uid: string): Promise<void> {
@@ -40,6 +65,22 @@ export async function deleteRoomFile(pin: string, fileId: string, uid: string): 
 
 export function fitsSizeLimit(size: number): boolean {
   return size <= FILE_SIZE_LIMIT_BYTES
+}
+
+// Executable/script/macro extensions we warn about before upload. Not a
+// security boundary (renaming defeats it) — just a heads-up for users who
+// might not expect to receive/share a runnable file on a public machine.
+const DANGEROUS_EXTENSIONS = new Set([
+  'exe', 'msi', 'msp', 'msc', 'bat', 'cmd', 'com', 'scr', 'pif', 'gadget',
+  'application', 'hta', 'cpl', 'reg', 'lnk', 'inf', 'scf', 'vb', 'vbs', 'vbe',
+  'js', 'jse', 'ws', 'wsf', 'wsh', 'ps1', 'ps1xml', 'psc1', 'psd1', 'psm1',
+  'jar', 'apk', 'ipa', 'appx', 'appxbundle', 'dmg', 'pkg', 'run', 'sh', 'bin',
+  'deb', 'rpm', 'iso', 'docm', 'xlsm', 'pptm', 'dotm', 'xltm', 'potm',
+])
+
+export function isDangerousFile(name: string): boolean {
+  const ext = name.split('.').pop()?.toLowerCase()
+  return !!ext && ext !== name.toLowerCase() && DANGEROUS_EXTENSIONS.has(ext)
 }
 
 export { FILE_SIZE_LIMIT_BYTES, FREE_ROOM_QUOTA_BYTES }

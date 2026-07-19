@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import { generatePin, generateId, createRoom, closeRoom, saveCurrentUser } from '@/lib/room'
 import { AUTH_METHODS, markVerified } from '@/lib/auth'
@@ -9,6 +9,7 @@ import CodeInput from '@/components/CodeInput'
 import BackButton from '@/components/BackButton'
 import TosAgreement from '@/components/TosAgreement'
 import SlotPinReveal from '@/components/SlotPinReveal'
+import TurnstileWidget, { type TurnstileWidgetHandle } from '@/components/TurnstileWidget'
 import type { AuthMethod } from '@/lib/types'
 
 const inputClass =
@@ -31,6 +32,8 @@ export default function CreatePage() {
   const [answer, setAnswer] = useState('')
   const [question, setQuestion] = useState('')
   const [tosAgreed, setTosAgreed] = useState(false)
+  const [turnstileToken, setTurnstileToken] = useState('')
+  const turnstileRef = useRef<TurnstileWidgetHandle>(null)
 
   const selected = method === 'none' ? null : AUTH_METHODS.find(m => m.value === method) ?? null
   const selectedText = selected ? t.auth.methods[selected.value] : null
@@ -65,6 +68,7 @@ export default function CreatePage() {
     e.preventDefault()
 
     if (!tosAgreed) { setError(t.tos.required); return }
+    if (!turnstileToken) { setError(t.create.captchaRequired); return }
 
     let trimmedAnswer = ''
     if (selected) {
@@ -90,10 +94,14 @@ export default function CreatePage() {
         authMethod: selected?.value,
         authQuestion: selected?.value === 'custom' ? question.trim() : undefined,
         authAnswer: selected ? trimmedAnswer : undefined,
+        turnstileToken,
       })
     } catch {
       setError(t.create.createError)
       return
+    } finally {
+      setTurnstileToken('')
+      turnstileRef.current?.reset()
     }
 
     saveCurrentUser({ id: userId, name: name.trim() })
@@ -106,6 +114,7 @@ export default function CreatePage() {
 
   async function regeneratePin() {
     if (isRegenerating) return
+    if (!turnstileToken) { setError(t.create.captchaRequired); return }
     setIsRegenerating(true)
     setError('')
 
@@ -120,12 +129,15 @@ export default function CreatePage() {
         authMethod: selected?.value,
         authQuestion: selected?.value === 'custom' ? question.trim() : undefined,
         authAnswer: selected ? answer.trim() : undefined,
+        turnstileToken,
       })
       markVerified(newPin)
       setCreatedPin(newPin)
     } catch {
       setError(t.create.createError)
     } finally {
+      setTurnstileToken('')
+      turnstileRef.current?.reset()
       setIsRegenerating(false)
     }
   }
@@ -157,6 +169,10 @@ export default function CreatePage() {
               </div>
 
               <SlotPinReveal pin={createdPin} />
+
+              <div className="flex justify-center">
+                <TurnstileWidget ref={turnstileRef} onVerify={setTurnstileToken} onExpire={() => setTurnstileToken('')} />
+              </div>
 
               <div className="flex items-center justify-center gap-2">
                 <button
@@ -351,6 +367,10 @@ export default function CreatePage() {
                 )}
 
                 <TosAgreement checked={tosAgreed} onChange={v => { setTosAgreed(v); setError('') }} />
+
+                <div className="flex justify-center">
+                  <TurnstileWidget ref={turnstileRef} onVerify={setTurnstileToken} onExpire={() => setTurnstileToken('')} />
+                </div>
 
                 {error && <p className="text-xs text-rose-500">{error}</p>}
 
