@@ -1,6 +1,19 @@
 import { supabaseAdmin } from '@/lib/supabase/server'
 import { FILE_SIZE_LIMIT_BYTES, FREE_ROOM_QUOTA_BYTES, STORAGE_BUCKET, FILE_SIGNED_URL_TTL_SECONDS } from '@/lib/quota'
 import { hasRoomAccess } from '@/lib/session'
+import { hashPin } from '@/lib/pin'
+import { isValidPin, isValidId } from '@/lib/validate'
+
+/**
+ * The original file name (Thai, emoji, spaces, etc. all fine) is kept as-is in
+ * the `name` column for display/download. The storage key only needs to strip
+ * characters that break URL parsing (`/ \ # ? %`) — everything else, including
+ * non-Latin scripts, is valid in a Supabase (S3-compatible) object key.
+ */
+function sanitizeForStorageKey(name: string): string {
+  const cleaned = name.replace(/[\\/#?%]+/g, '_').trim()
+  return cleaned || 'file'
+}
 
 /**
  * POST /api/rooms/:pin/files — multipart upload (fields: file, id, addedBy, uid).
@@ -9,13 +22,16 @@ import { hasRoomAccess } from '@/lib/session'
  */
 export async function POST(request: Request, { params }: { params: Promise<{ pin: string }> }) {
   const { pin } = await params
+  if (!isValidPin(pin)) {
+    return Response.json({ error: 'room not found' }, { status: 404 })
+  }
 
   const form = await request.formData().catch(() => null)
   const file = form?.get('file')
   const id = form?.get('id')
   const addedBy = form?.get('addedBy')
   const uid = form?.get('uid')
-  if (!(file instanceof File) || typeof id !== 'string' || typeof addedBy !== 'string') {
+  if (!(file instanceof File) || typeof id !== 'string' || !isValidId(id) || typeof addedBy !== 'string') {
     return Response.json({ error: 'invalid request' }, { status: 400 })
   }
 
@@ -23,16 +39,17 @@ export async function POST(request: Request, { params }: { params: Promise<{ pin
     return Response.json({ error: 'file too large' }, { status: 413 })
   }
 
+  const pinHash = await hashPin(pin)
   const { data: room, error: roomError } = await supabaseAdmin
     .from('rooms')
-    .select('size_used, host_id, auth_method, pin_hash')
-    .eq('pin', pin)
+    .select('size_used, host_id, auth_method, lock_hash')
+    .eq('pin_hash', pinHash)
     .single()
   if (roomError || !room) {
     return Response.json({ error: 'room not found' }, { status: 404 })
   }
 
-  const locked = !!room.pin_hash && !!room.auth_method
+  const locked = !!room.lock_hash && !!room.auth_method
   const authorized = !locked || (await hasRoomAccess(request, pin, room.host_id, typeof uid === 'string' ? uid : null))
   if (!authorized) {
     return Response.json({ error: 'not authorized' }, { status: 403 })
@@ -42,7 +59,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ pin
     return Response.json({ error: 'quota exceeded' }, { status: 413 })
   }
 
-  const path = `${pin}/${id}-${file.name}`
+  const path = `${pinHash}/${id}-${sanitizeForStorageKey(file.name)}`
   const { error: uploadError } = await supabaseAdmin.storage
     .from(STORAGE_BUCKET)
     .upload(path, await file.arrayBuffer(), { contentType: file.type || 'application/octet-stream' })
@@ -52,7 +69,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ pin
 
   const { error: insertError } = await supabaseAdmin.from('files').insert({
     id,
-    room_pin: pin,
+    room_pin: pinHash,
     storage_path: path,
     name: file.name,
     type: file.type || 'application/octet-stream',
@@ -64,8 +81,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ pin
     return Response.json({ error: insertError.message }, { status: 500 })
   }
 
-  await supabaseAdmin.from('rooms').update({ size_used: room.size_used + file.size }).eq('pin', pin)
+  await supabaseAdmin.from('rooms').update({ size_used: room.size_used + file.size }).eq('pin_hash', pinHash)
 
-  const { data: signed } = await supabaseAdmin.storage.from(STORAGE_BUCKET).createSignedUrl(path, FILE_SIGNED_URL_TTL_SECONDS)
+  const { data: signed } = await supabaseAdmin.storage
+    .from(STORAGE_BUCKET)
+    .createSignedUrl(path, FILE_SIGNED_URL_TTL_SECONDS, { download: file.name })
   return Response.json({ id, name: file.name, type: file.type, size: file.size, url: signed?.signedUrl ?? '' })
 }

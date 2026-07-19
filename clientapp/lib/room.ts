@@ -96,6 +96,7 @@ export interface CreateRoomInput {
   authQuestion?: string
   /** Raw, unhashed — hashing happens server-side */
   authAnswer?: string
+  turnstileToken: string
 }
 
 export async function createRoom(input: CreateRoomInput): Promise<void> {
@@ -144,7 +145,7 @@ export async function verifyRoomAnswer(pin: string, answer: string): Promise<boo
   return ((await res.json()) as { ok?: boolean }).ok === true
 }
 
-export async function joinRoom(pin: string, member: { id: string; name: string }): Promise<void> {
+export async function joinRoom(pin: string, member: { id: string; name: string; turnstileToken: string }): Promise<void> {
   const res = await fetch(`/api/rooms/${pin}/members`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

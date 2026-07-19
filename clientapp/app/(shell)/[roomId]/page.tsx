@@ -7,6 +7,7 @@ import QRCode from "qrcode";
 import Modal from "@/components/Modal";
 import CodeInput from "@/components/CodeInput";
 import BackButton from "@/components/BackButton";
+import TurnstileWidget from "@/components/TurnstileWidget";
 import {
   fetchRoom,
   joinRoom,
@@ -25,6 +26,7 @@ import {
   deleteRoomFile,
   formatBytes,
   fitsSizeLimit,
+  isDangerousFile,
   FREE_ROOM_QUOTA_BYTES,
 } from "@/lib/files";
 import type { Room, Member, FileItem, CurrentUser, AuthMethod } from "@/lib/types";
@@ -266,9 +268,11 @@ function FileCard({
 function AuthGate({
   room,
   onUnlocked,
+  onTurnstileToken,
 }: {
   room: Room;
   onUnlocked: () => void;
+  onTurnstileToken: (token: string) => void;
 }) {
   const { t } = useLang();
   const [input, setInput] = useState("");
@@ -341,6 +345,10 @@ function AuthGate({
               )}
 
               {error && <p className="text-xs text-rose-500">{error}</p>}
+            </div>
+
+            <div className="flex justify-center">
+              <TurnstileWidget onVerify={onTurnstileToken} />
             </div>
 
             <button
@@ -446,8 +454,26 @@ export default function RoomPage({
   const [notFound, setNotFound] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [notice, setNotice] = useState("");
+  const [dangerousFiles, setDangerousFiles] = useState<File[]>([]);
+  const [uploadProgress, setUploadProgress] = useState(0);
+  const [uploadFileName, setUploadFileName] = useState("");
+  const [uploadIndex, setUploadIndex] = useState(0);
+  const [uploadTotal, setUploadTotal] = useState(0);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const folderInputRef = useRef<HTMLInputElement>(null);
+  const turnstileTokenRef = useRef("");
+
+  // Waits for the background Turnstile widget mounted alongside the loading
+  // skeleton to produce a token, so the silent auto-join below (deep link /
+  // returning device) hits the same server-verified gate as the /join form.
+  async function waitForTurnstileToken(timeoutMs = 8000): Promise<string> {
+    const start = Date.now();
+    while (!turnstileTokenRef.current && Date.now() - start < timeoutMs) {
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    return turnstileTokenRef.current;
+  }
 
   const loadRoom = useCallback(async () => {
     const user = getCurrentUser();
@@ -472,11 +498,19 @@ export default function RoomPage({
 
     const inRoom = r.members.some((m) => m.id === user.id);
     if (!inRoom) {
-      await joinRoom(r.pin, { id: user.id, name: user.name });
-      r.members = [
-        ...r.members,
-        { id: user.id, name: user.name, isHost: false },
-      ];
+      const turnstileToken = await waitForTurnstileToken();
+      if (turnstileToken) {
+        try {
+          await joinRoom(r.pin, { id: user.id, name: user.name, turnstileToken });
+          r.members = [
+            ...r.members,
+            { id: user.id, name: user.name, isHost: false },
+          ];
+        } catch {
+          // join failed server-side (e.g. captcha rejected) — room still
+          // renders, membership just won't show until a retry succeeds.
+        }
+      }
     }
 
     // Purge expired files (cloud objects included)
@@ -585,24 +619,48 @@ export default function RoomPage({
   async function handleFileInput(e: React.ChangeEvent<HTMLInputElement>) {
     if (!room || !currentUser) return;
     const picked = Array.from(e.target.files ?? []);
+    e.target.value = "";
     if (!picked.length) return;
+
+    const dangerous = picked.filter((f) => isDangerousFile(f.name));
+    const safe = picked.filter((f) => !isDangerousFile(f.name));
+
+    if (dangerous.length) setDangerousFiles((prev) => [...prev, ...dangerous]);
+    if (safe.length) await processFiles(safe);
+  }
+
+  async function confirmDangerousUpload() {
+    const files = dangerousFiles;
+    setDangerousFiles([]);
+    await processFiles(files);
+  }
+
+  async function processFiles(picked: File[]) {
+    if (!room || !currentUser || !picked.length) return;
 
     setUploading(true);
     setNotice("");
+    setUploadTotal(picked.length);
     const newFiles: FileItem[] = [];
     let sizeAdded = 0;
     let fellBack: "" | "full" | "failed" = "";
     let available = FREE_ROOM_QUOTA_BYTES - room.sizeUsed;
 
-    for (const f of picked) {
+    for (let i = 0; i < picked.length; i++) {
+      const f = picked[i];
+      const relPath = (f as File & { webkitRelativePath?: string }).webkitRelativePath;
       const base = {
         id: generateId(),
-        name: f.name,
+        name: relPath || f.name,
         type: f.type || "application/octet-stream",
         size: f.size,
         addedAt: Date.now(),
         addedBy: currentUser.name,
       };
+
+      setUploadIndex(i);
+      setUploadFileName(base.name);
+      setUploadProgress(0);
 
       if (!fitsSizeLimit(f.size) || f.size > available) {
         fellBack = "full";
@@ -614,6 +672,7 @@ export default function RoomPage({
             f,
             currentUser.name,
             currentUser.id,
+            setUploadProgress,
           );
           available -= f.size;
           sizeAdded += f.size;
@@ -642,13 +701,14 @@ export default function RoomPage({
       sizeUsed: room.sizeUsed + sizeAdded,
     });
     setUploading(false);
-    e.target.value = "";
   }
 
   async function handleDownload(file: FileItem) {
     if (file.storage === "blob" && file.url) {
+      // Signed URL already forces a download with the correct file name
+      // (including non-Latin scripts) via Supabase's `download` option.
       const a = document.createElement("a");
-      a.href = `${file.url}?download=1`;
+      a.href = file.url;
       a.download = file.name;
       document.body.appendChild(a);
       a.click();
@@ -766,7 +826,15 @@ export default function RoomPage({
   async function handleUnlocked() {
     const user = getCurrentUser();
     if (room && user) {
-      await joinRoom(room.pin, { id: user.id, name: user.name });
+      const turnstileToken = await waitForTurnstileToken();
+      if (turnstileToken) {
+        try {
+          await joinRoom(room.pin, { id: user.id, name: user.name, turnstileToken });
+        } catch {
+          // join failed server-side — locked view already recorded the
+          // correct answer, so just proceed; loadRoom's own auto-join retries it.
+        }
+      }
     }
     setLocked(false);
     loadRoom();
@@ -787,11 +855,24 @@ export default function RoomPage({
   }
 
   if (!room || !currentUser) {
-    return <RoomSkeleton />;
+    return (
+      <>
+        <div className="fixed bottom-2 right-2 z-50">
+          <TurnstileWidget onVerify={(t) => (turnstileTokenRef.current = t)} />
+        </div>
+        <RoomSkeleton />
+      </>
+    );
   }
 
   if (locked && room.auth) {
-    return <AuthGate room={room} onUnlocked={handleUnlocked} />;
+    return (
+      <AuthGate
+        room={room}
+        onUnlocked={handleUnlocked}
+        onTurnstileToken={(t) => (turnstileTokenRef.current = t)}
+      />
+    );
   }
 
   const usedPct = Math.min(100, (room.sizeUsed / FREE_ROOM_QUOTA_BYTES) * 100);
@@ -1190,58 +1271,91 @@ export default function RoomPage({
                 </span>
               </h2>
             </div>
-            <button
-              onClick={() => fileInputRef.current?.click()}
-              disabled={uploading}
-              className="flex items-center gap-2 rounded-xl bg-indigo-500 hover:bg-indigo-600 active:scale-95 disabled:opacity-60 px-4 py-2.5 text-sm font-semibold text-white shadow-md shadow-indigo-200 dark:shadow-indigo-950 transition-all"
-            >
-              {uploading ? (
-                <>
-                  <svg
-                    xmlns="http://www.w3.org/2000/svg"
-                    width="14"
-                    height="14"
-                    fill="none"
-                    viewBox="0 0 24 24"
-                    stroke="currentColor"
-                    strokeWidth={2}
-                    className="animate-spin"
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
-                    />
-                  </svg>
-                  {t.room.uploading}
-                </>
-              ) : (
-                <>
-                  <svg
-                    xmlns="http://www.w3.org/2000/svg"
-                    width="14"
-                    height="14"
-                    fill="none"
-                    viewBox="0 0 24 24"
-                    stroke="currentColor"
-                    strokeWidth={2.5}
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      d="M12 4v16m8-8H4"
-                    />
-                  </svg>
-                  {t.room.addFile}
-                </>
-              )}
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => folderInputRef.current?.click()}
+                disabled={uploading}
+                title={t.room.addFolder}
+                className="flex items-center gap-2 rounded-xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-700 hover:bg-stone-50 dark:hover:bg-stone-800 active:scale-95 disabled:opacity-60 px-3 py-2.5 text-sm font-semibold text-stone-700 dark:text-stone-200 shadow-sm transition-all"
+              >
+                <svg
+                  xmlns="http://www.w3.org/2000/svg"
+                  width="14"
+                  height="14"
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  stroke="currentColor"
+                  strokeWidth={2}
+                >
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    d="M3 7a2 2 0 012-2h4l2 2h6a2 2 0 012 2v7a2 2 0 01-2 2H5a2 2 0 01-2-2V7z"
+                  />
+                </svg>
+                <span className="hidden sm:inline">{t.room.addFolder}</span>
+              </button>
+              <button
+                onClick={() => fileInputRef.current?.click()}
+                disabled={uploading}
+                className="flex items-center gap-2 rounded-xl bg-indigo-500 hover:bg-indigo-600 active:scale-95 disabled:opacity-60 px-4 py-2.5 text-sm font-semibold text-white shadow-md shadow-indigo-200 dark:shadow-indigo-950 transition-all"
+              >
+                {uploading ? (
+                  <>
+                    <svg
+                      xmlns="http://www.w3.org/2000/svg"
+                      width="14"
+                      height="14"
+                      fill="none"
+                      viewBox="0 0 24 24"
+                      stroke="currentColor"
+                      strokeWidth={2}
+                      className="animate-spin"
+                    >
+                      <path
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
+                      />
+                    </svg>
+                    {t.room.uploading}
+                  </>
+                ) : (
+                  <>
+                    <svg
+                      xmlns="http://www.w3.org/2000/svg"
+                      width="14"
+                      height="14"
+                      fill="none"
+                      viewBox="0 0 24 24"
+                      stroke="currentColor"
+                      strokeWidth={2.5}
+                    >
+                      <path
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        d="M12 4v16m8-8H4"
+                      />
+                    </svg>
+                    {t.room.addFile}
+                  </>
+                )}
+              </button>
+            </div>
             <input
               ref={fileInputRef}
               type="file"
               multiple
               className="hidden"
               onChange={handleFileInput}
+            />
+            <input
+              ref={folderInputRef}
+              type="file"
+              multiple
+              className="hidden"
+              onChange={handleFileInput}
+              {...({ webkitdirectory: "", directory: "" } as Record<string, string>)}
             />
           </div>
 
@@ -1578,6 +1692,54 @@ export default function RoomPage({
             className="px-4 py-2 rounded-xl text-sm font-semibold bg-rose-500 text-white hover:bg-rose-600 transition-colors"
           >
             {t.room.kick}
+          </button>
+        </div>
+      </Modal>
+
+      {/* ── Upload Progress Modal ─────────────────────────────────────────── */}
+      <Modal open={uploading} onClose={() => {}} title={t.room.uploadingTitle}>
+        <p className="text-sm text-stone-800 dark:text-stone-300 mb-1 break-all">
+          {uploadFileName}
+        </p>
+        <p className="text-xs text-stone-800 dark:text-stone-300 mb-3">
+          {t.room.uploadingCount(uploadIndex + 1, uploadTotal)}
+        </p>
+        <div className="w-full h-2 rounded-full bg-stone-100 dark:bg-stone-800 overflow-hidden">
+          <div
+            className="h-full rounded-full bg-indigo-500 transition-[width] duration-150 ease-out"
+            style={{ width: `${Math.round(uploadProgress * 100)}%` }}
+          />
+        </div>
+      </Modal>
+
+      {/* ── Dangerous File Modal ──────────────────────────────────────────── */}
+      <Modal
+        open={dangerousFiles.length > 0}
+        onClose={() => setDangerousFiles([])}
+        title={t.room.dangerousFileTitle}
+      >
+        <p className="text-sm text-stone-800 dark:text-stone-300 mb-3">
+          {t.room.dangerousFileBody}
+        </p>
+        <ul className="text-sm text-stone-800 dark:text-stone-100 font-medium mb-6 max-h-40 overflow-y-auto list-disc pl-5 space-y-1">
+          {dangerousFiles.map((f, i) => (
+            <li key={`${f.name}-${i}`} className="break-all">
+              {f.name}
+            </li>
+          ))}
+        </ul>
+        <div className="flex gap-2 justify-end">
+          <button
+            onClick={() => setDangerousFiles([])}
+            className="px-4 py-2 rounded-xl text-sm font-medium text-stone-800 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors"
+          >
+            {t.room.dangerousFileSkip}
+          </button>
+          <button
+            onClick={confirmDangerousUpload}
+            className="px-4 py-2 rounded-xl text-sm font-semibold bg-rose-500 text-white hover:bg-rose-600 transition-colors"
+          >
+            {t.room.dangerousFileContinue}
           </button>
         </div>
       </Modal>

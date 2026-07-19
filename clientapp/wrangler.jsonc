@@ -20,4 +20,34 @@
 			"service": "fakwainaijai"
 		}
 	],
+	// Native Cloudflare rate limiting (docs/SECURITY-VAPT.md 2.1/2.2/4.2/6.1).
+	// namespace_id is just a developer-chosen unique id, not a provisioned resource.
+	"ratelimits": [
+		{
+			// Lock-answer brute force on POST /api/rooms/:pin/verify, keyed per pin+ip.
+			"name": "VERIFY_LIMITER",
+			"namespace_id": "1001",
+			"simple": { "limit": 10, "period": 60 }
+		},
+		{
+			// Short cool-down layered on top of VERIFY_LIMITER: a tight burst
+			// cap so a script hammering one pin+ip gets throttled within
+			// seconds instead of waiting out the 60s sustained window.
+			"name": "VERIFY_COOLDOWN_LIMITER",
+			"namespace_id": "1004",
+			"simple": { "limit": 3, "period": 10 }
+		},
+		{
+			// Room creation abuse / storage exhaustion on POST /api/rooms, keyed per ip.
+			"name": "ROOM_CREATE_LIMITER",
+			"namespace_id": "1002",
+			"simple": { "limit": 10, "period": 60 }
+		},
+		{
+			// Contact form spam relay on POST /api/contact, keyed per ip.
+			"name": "CONTACT_LIMITER",
+			"namespace_id": "1003",
+			"simple": { "limit": 5, "period": 60 }
+		}
+	],
 }
