@@ -1,11 +1,14 @@
 "use client";
 
 import Link from "next/link";
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { motion, type Variants } from "motion/react";
 import { useLang } from "@/lib/i18n";
 import { ScrambleText } from "@/components/ScrambleText";
 import { MonitorScene } from "@/components/MonitorScene";
 import { AutoSwiper } from "@/components/AutoSwiper";
+import { getCurrentUser, setLastRoomPin, fetchRoom } from "@/lib/room";
 
 const container: Variants = {
   hidden: {},
@@ -21,6 +24,41 @@ const item: Variants = {
 
 export default function Home() {
   const { t } = useLang();
+  const router = useRouter();
+  const [resuming, setResuming] = useState(true);
+
+  useEffect(() => {
+    const user = getCurrentUser();
+    const pin = user?.lastRoomPin;
+    if (!pin) {
+      setResuming(false);
+      return;
+    }
+    let cancelled = false;
+    fetchRoom(pin, user.id)
+      .then((room) => {
+        if (cancelled) return;
+        if (room) {
+          router.replace(`/${pin}`);
+        } else {
+          setLastRoomPin(null);
+          setResuming(false);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setResuming(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  if (resuming) {
+    return (
+      <div className="flex flex-col flex-1 items-center justify-center min-h-screen bg-stone-50 dark:bg-stone-950" />
+    );
+  }
 
   return (
     <div className="flex flex-col flex-1 items-center min-h-screen bg-stone-50 dark:bg-stone-950 px-4 py-16 lg:px-10 xl:px-16">

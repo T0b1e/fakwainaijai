@@ -2,7 +2,7 @@
 
 import { useState, useRef } from 'react'
 import { useRouter } from 'next/navigation'
-import { generatePin, generateId, createRoom, closeRoom, saveCurrentUser } from '@/lib/room'
+import { generatePin, generateId, createRoom, closeRoom, saveCurrentUser, setLastRoomPin } from '@/lib/room'
 import { AUTH_METHODS, markVerified } from '@/lib/auth'
 import { useLang } from '@/lib/i18n'
 import CodeInput from '@/components/CodeInput'
@@ -106,6 +106,7 @@ export default function CreatePage() {
 
     saveCurrentUser({ id: userId, name: name.trim() })
     markVerified(pin)
+    setLastRoomPin(pin)
 
     setHostId(userId)
     setCreatedPin(pin)
@@ -132,6 +133,7 @@ export default function CreatePage() {
         turnstileToken,
       })
       markVerified(newPin)
+      setLastRoomPin(newPin)
       setCreatedPin(newPin)
     } catch {
       setError(t.create.createError)

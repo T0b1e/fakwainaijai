@@ -10,10 +10,12 @@ import BackButton from "@/components/BackButton";
 import TurnstileWidget from "@/components/TurnstileWidget";
 import {
   fetchRoom,
+  fetchRoomTimer,
   joinRoom,
   removeMember,
   closeRoom,
   getCurrentUser,
+  setLastRoomPin,
   generateId,
   verifyRoomAnswer,
   createInvite,
@@ -97,6 +99,14 @@ function timeLeft(addedAt: number, t: Messages): string {
   const h = Math.floor(remaining / 3_600_000);
   const m = Math.floor((remaining % 3_600_000) / 60_000);
   return h > 0 ? t.room.timeLeftHM(h, m) : t.room.timeLeftM(m);
+}
+
+/** h:mm:ss digital countdown for the room-expiry badge, e.g. "24:00:00" */
+function formatRoomCountdown(totalSeconds: number): string {
+  const h = Math.floor(totalSeconds / 3600);
+  const m = Math.floor((totalSeconds % 3600) / 60);
+  const s = totalSeconds % 60;
+  return [h, m, s].map((n) => n.toString().padStart(2, "0")).join(":");
 }
 
 // ─── Avatar colors ────────────────────────────────────────────────────────────
@@ -439,6 +449,8 @@ export default function RoomPage({
     expiresAt: number;
   } | null>(null);
   const [inviteNow, setInviteNow] = useState(() => Date.now());
+  const [roomNow, setRoomNow] = useState(() => Date.now());
+  const clockOffsetRef = useRef(0); // serverNow - Date.now(), refreshed by the timer sync
   const [qrOpen, setQrOpen] = useState(false);
   const [qrDataUrl, setQrDataUrl] = useState("");
   const [qrUrl, setQrUrl] = useState("");
@@ -480,6 +492,7 @@ export default function RoomPage({
     const r = await fetchRoom(roomId, user?.id);
 
     if (!r) {
+      if (user?.lastRoomPin === roomId) setLastRoomPin(null);
       setNotFound(true);
       return;
     }
@@ -487,6 +500,8 @@ export default function RoomPage({
       router.replace(`/join?pin=${roomId}`);
       return;
     }
+
+    setLastRoomPin(r.pin);
 
     // Locked room: don't join membership until the challenge is passed
     if (r.auth && r.hostId !== user.id && !isVerified(r.pin)) {
@@ -602,6 +617,7 @@ export default function RoomPage({
     } else {
       await removeMember(room.pin, currentUser.id);
     }
+    setLastRoomPin(null);
     router.push("/");
   }
 
@@ -822,6 +838,41 @@ export default function RoomPage({
     const s = totalSeconds % 60;
     return `${m}:${s.toString().padStart(2, "0")}`;
   }
+
+  // Tick the room-expiry badge every second.
+  useEffect(() => {
+    if (!room) return;
+    const id = setInterval(() => setRoomNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [room?.pin]);
+
+  // Resync against the server periodically — cheap endpoint (no members/files)
+  // so the badge stays correct even if the room's expiry gets extended, and
+  // corrects for local clock drift via the offset.
+  useEffect(() => {
+    if (!room) return;
+    let cancelled = false;
+    async function sync() {
+      const timer = await fetchRoomTimer(room!.pin);
+      if (!timer || cancelled) return;
+      clockOffsetRef.current = timer.serverNow - Date.now();
+      setRoom((prev) =>
+        prev && prev.expiresAt !== timer.expiresAt
+          ? { ...prev, expiresAt: timer.expiresAt }
+          : prev,
+      );
+    }
+    sync();
+    const id = setInterval(sync, 30_000);
+    return () => {
+      cancelled = true;
+      clearInterval(id);
+    };
+  }, [room?.pin]);
+
+  const roomSecondsLeft = room
+    ? Math.max(0, Math.floor((room.expiresAt - (roomNow + clockOffsetRef.current)) / 1000))
+    : 0;
 
   async function handleUnlocked() {
     const user = getCurrentUser();
@@ -1051,9 +1102,11 @@ export default function RoomPage({
             </button>
           )}
 
-          {/* TODO: mockup only — files expire in 24 hours, wire up a real room-level countdown */}
-          <span className="flex items-center gap-1 h-7 text-xs font-medium bg-stone-100 dark:bg-stone-800 text-stone-800 dark:text-stone-300 px-2.5 rounded-full hidden sm:inline-flex">
-            ⏱️ 24:00:00
+          <span
+            className="flex items-center gap-1 h-7 text-xs font-medium bg-stone-100 dark:bg-stone-800 text-stone-800 dark:text-stone-300 px-2.5 rounded-full hidden sm:inline-flex"
+            title={t.room.roomExpiresIn}
+          >
+            ⏱️ {roomSecondsLeft > 0 ? formatRoomCountdown(roomSecondsLeft) : t.room.expired}
           </span>
 
           {isHost && (
@@ -1264,11 +1317,32 @@ export default function RoomPage({
           {/* Files header */}
           <div className="flex items-center justify-between gap-4">
             <div>
-              <h2 className="text-sm font-semibold text-stone-800 dark:text-stone-200">
+              <h2 className="text-sm font-semibold text-stone-800 dark:text-stone-200 flex items-center gap-1.5">
                 {t.room.filesTitle}
-                <span className="ml-1.5 text-xs font-normal text-stone-800 dark:text-stone-300">
+                <span className="text-xs font-normal text-stone-800 dark:text-stone-300">
                   {t.room.filesCount(room.files.length)}
                 </span>
+                <button
+                  onClick={refresh}
+                  className="text-stone-800 dark:text-stone-300 hover:text-stone-950 dark:hover:text-stone-100 transition-colors"
+                  title={t.room.refresh}
+                >
+                  <svg
+                    xmlns="http://www.w3.org/2000/svg"
+                    width="14"
+                    height="14"
+                    fill="none"
+                    viewBox="0 0 24 24"
+                    stroke="currentColor"
+                    strokeWidth={2}
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
+                    />
+                  </svg>
+                </button>
               </h2>
             </div>
             <div className="flex items-center gap-2">

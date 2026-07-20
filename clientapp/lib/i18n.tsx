@@ -137,6 +137,7 @@ const th = {
   },
   room: {
     expired: 'หมดอายุแล้ว',
+    roomExpiresIn: 'ห้องนี้จะหมดอายุใน',
     timeLeftHM: (h: number, m: number) => `เหลือ ${h}ช ${m}น`,
     timeLeftM: (m: number) => `เหลือ ${m} นาที`,
     download: 'ดาวน์โหลด',
@@ -362,6 +363,7 @@ const en: Messages = {
   },
   room: {
     expired: 'Expired',
+    roomExpiresIn: 'Room expires in',
     timeLeftHM: (h: number, m: number) => `${h}h ${m}m left`,
     timeLeftM: (m: number) => `${m} min left`,
     download: 'Download',

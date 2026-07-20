@@ -33,6 +33,8 @@ export interface Room {
   pin: string
   name: string
   createdAt: number
+  /** When the room (and everything in it) expires, server-assigned */
+  expiresAt: number
   hostId: string
   members: Member[]
   files: FileItem[]
@@ -45,4 +47,6 @@ export interface Room {
 export interface CurrentUser {
   id: string
   name: string
+  /** Pin of the room this device most recently created/joined, if still open */
+  lastRoomPin?: string
 }

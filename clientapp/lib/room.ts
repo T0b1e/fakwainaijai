@@ -43,6 +43,13 @@ export function saveCurrentUser(user: CurrentUser): void {
   localStorage.setItem(USER_KEY, JSON.stringify(user))
 }
 
+/** Remembers which room this device is currently in, so the landing page can resume it. Pass null to forget. */
+export function setLastRoomPin(pin: string | null): void {
+  const user = getCurrentUser()
+  if (!user) return
+  saveCurrentUser({ ...user, lastRoomPin: pin ?? undefined })
+}
+
 // ─── Room API (Supabase-backed via /api/rooms) ───────────────────────────────
 
 interface RoomApiShape {
@@ -69,6 +76,7 @@ function toRoom(data: RoomApiShape): Room {
     pin: data.room.pin,
     name: data.room.name,
     createdAt: new Date(data.room.createdAt).getTime(),
+    expiresAt: new Date(data.room.expiresAt).getTime(),
     hostId: data.room.hostId,
     members: data.members,
     files: data.files.map((f): FileItem => ({
@@ -133,6 +141,14 @@ export async function fetchRoom(pin: string, uid?: string): Promise<Room | null>
   if (res.status === 404) return null
   if (!res.ok) throw new Error(await readError(res))
   return toRoom(await res.json())
+}
+
+/** Cheap poll target for the room-expiry badge — skips members/files/signed URLs. */
+export async function fetchRoomTimer(pin: string): Promise<{ expiresAt: number; serverNow: number } | null> {
+  const res = await fetch(`/api/rooms/${pin}/timer`)
+  if (!res.ok) return null
+  const data = (await res.json()) as { expiresAt: string; serverNow: string }
+  return { expiresAt: new Date(data.expiresAt).getTime(), serverNow: new Date(data.serverNow).getTime() }
 }
 
 export async function verifyRoomAnswer(pin: string, answer: string): Promise<boolean> {

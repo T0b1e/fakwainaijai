@@ -2,7 +2,7 @@
 
 import { Suspense, useEffect, useState, useRef } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
-import { generateId, fetchRoom, joinRoom, getCurrentUser, saveCurrentUser, resolveInvite } from '@/lib/room'
+import { generateId, fetchRoom, joinRoom, getCurrentUser, saveCurrentUser, setLastRoomPin, resolveInvite } from '@/lib/room'
 import { isVerified } from '@/lib/auth'
 import { useLang } from '@/lib/i18n'
 import BackButton from '@/components/BackButton'
@@ -150,6 +150,7 @@ function JoinForm() {
       await joinRoom(room.pin, { id: userId, name: trimmedName, turnstileToken })
     }
 
+    setLastRoomPin(room.pin)
     router.push(`/${room.pin}`)
   }
 
